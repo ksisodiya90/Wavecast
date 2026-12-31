@@ -83,7 +83,9 @@ fun PlayerPage(e: Episode, expansion: Float) {
                         .pointerInput(e.id) {
                             detectTapGestures(
                                 onDoubleTap = { point ->
-                                    jump = if (point.x < size.width / 2) -15 else 15
+                                    jump =
+                                        if (point.x < size.width / 2) -app.jumpSeconds
+                                        else app.jumpSeconds
                                     app.seek(app.position + jump * 1000L)
                                 }
                             )
@@ -112,7 +114,7 @@ fun PlayerPage(e: Episode, expansion: Float) {
                             .background(Color.Black.copy(.62f))
                             .padding(18.dp)
                     ) {
-                        Label(if (jump < 0) "−15 s" else "+15 s", 20, true, Color.White)
+                        Label(if (jump < 0) "−${-jump} s" else "+$jump s", 20, true, Color.White)
                     }
                 Row(
                     Modifier.graphicsLayer { alpha = detailAlpha }
@@ -248,14 +250,13 @@ fun PlayerPage(e: Episode, expansion: Float) {
                     listOf(I.Replay30, if (app.playing) I.Pause else I.PlayArrow, I.Forward30)
                         .forEachIndexed { i, ic ->
                             Box(
-                                Modifier.weight(if (i == 1) 1.39f else 1f)
-                                    .fillMaxHeight()
-                                    .clip(joined(i - 1, 50, 9))
-                                    .background(if (i == 1) light else soft)
-                                    .clickable {
-                                        if (i == 1) app.toggle(e)
-                                        else app.seek(app.position + (i - 1) * 30000)
-                                    },
+                                Modifier.weight(if (i == 1) 1.39f else 1f).fillMaxHeight().bounce(
+                                    if (i == 1) light else soft,
+                                    joined(i - 1, 50, 9),
+                                ) {
+                                    if (i == 1) app.toggle(e)
+                                    else app.seek(app.position + (i - 1) * 30000)
+                                },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (i == 1 && app.buffering) CircularProgressIndicator(color = bg)
@@ -474,7 +475,7 @@ fun Sheets() {
                         Chip("Sleep timer", I.Bedtime) { route.sheet = "Sleep timer" }
                         Chip("View podcast", I.Podcasts) { route.open(e.show) }
                         Label(
-                            "Double-tap the left or right side of the artwork to skip 15 seconds. Drag the artwork down to minimize.",
+                            "Double-tap the left or right side of the artwork to skip ${app.jumpSeconds} seconds. Drag the artwork down to minimize.",
                             14,
                             color = muted,
                         )
@@ -579,6 +580,7 @@ fun Sheets() {
 
 @Composable
 fun External(e: Episode) {
+    val route = nav.current
     val app = wave.current
     Row(
         Modifier.horizontalScroll(rememberScrollState()),
@@ -593,8 +595,8 @@ fun External(e: Episode) {
                 Intent.createChooser(send, "Share episode").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }
-        Chip("YouTube", I.SmartDisplay) { app.youtubeSearch(e.show.title + " " + e.title, false) }
-        Chip("YouTube Music", I.Album) { app.youtubeSearch(e.show.title + " " + e.title, true) }
+        Chip("YouTube", I.SmartDisplay) { route.youtubeSearch(e.show.title + " " + e.title, false) }
+        Chip("YouTube Music", I.Album) { route.youtubeSearch(e.show.title + " " + e.title, true) }
     }
 }
 

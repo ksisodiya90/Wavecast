@@ -123,7 +123,7 @@ fun DownloadButton(e: Episode, bg: Color = lavender, fg: Color = ink, shape: Sha
     val value = app.downloads[e.id]
     if (value != null)
         Box(
-            Modifier.size(49.dp).clip(shape).background(bg).clickable { app.download(e) },
+            Modifier.size(49.dp).bounce(bg, shape) { app.download(e) },
             contentAlignment = Alignment.Center,
         ) {
             if (value == 0)
@@ -223,102 +223,176 @@ fun Home() {
                     route.go(2)
                     route.library = "History"
                 }
+                Round(I.Settings, "Settings", lavender) { route.settings = true }
             }
         }
-        item {
-            Box(
-                Modifier.padding(horizontal = 14.dp)
-                    .fillMaxWidth()
-                    .height(224.dp)
-                    .clip(rnd(33))
-                    .background(Color(0xff302443))
-                    .clickable { route.info(e) }
-            ) {
-                if (e == intro)
-                    Box(Modifier.fillMaxHeight().aspectRatio(1f).align(Alignment.CenterEnd)) {
-                        Sunset(Modifier.fillMaxSize())
-                    }
-                else Cover(e.art, Modifier.align(Alignment.CenterEnd).size(224.dp), 0)
+        if (app.hero)
+            item(key = "hero") {
                 Box(
-                    Modifier.matchParentSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                0f to Color(0xff241835),
-                                .422f to Color(0xff291a43),
-                                .72f to Color(0x30291944),
-                                1f to Color.Transparent,
-                            )
-                        )
-                )
-                Column(
-                    Modifier.fillMaxHeight()
-                        .fillMaxWidth(.68f)
-                        .padding(start = 20.dp, top = 19.dp, bottom = 18.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
+                    Modifier.padding(horizontal = 14.dp)
+                        .fillMaxWidth()
+                        .height(224.dp)
+                        .clip(rnd(33))
+                        .background(Color(0xff302443))
+                        .clickable { route.info(e) }
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    if (e == intro)
+                        Box(Modifier.fillMaxHeight().aspectRatio(1f).align(Alignment.CenterEnd)) {
+                            Sunset(Modifier.fillMaxSize())
+                        }
+                    else Cover(e.art, Modifier.align(Alignment.CenterEnd).size(224.dp), 0)
+                    Box(
+                        Modifier.matchParentSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    0f to Color(0xff241835),
+                                    .422f to Color(0xff291a43),
+                                    .72f to Color(0x30291944),
+                                    1f to Color.Transparent,
+                                )
+                            )
+                    )
+                    Column(
+                        Modifier.fillMaxHeight()
+                            .fillMaxWidth(.68f)
+                            .padding(start = 20.dp, top = 19.dp, bottom = 18.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Icon(
-                            if (playing) I.GraphicEq else I.Headphones,
-                            null,
-                            Modifier.size(17.dp),
-                            tint = Color(0xffffcfad),
-                        )
-                        Label(
-                            if (playing) "NOW PLAYING"
-                            else if (app.current == null) "FEATURED"
-                            else if (app.position > 0) "CONTINUE LISTENING" else "LISTEN AGAIN",
-                            11,
-                            true,
-                            Color(0xffffcfad),
-                        )
-                    }
-                    Column {
-                        Label(
-                            e.title,
-                            if (e.title.length > 44) 21 else 24,
-                            true,
-                            Color.White,
-                            lines = 3,
-                        )
-                        Gap(6)
-                        Label(
-                            listOf(e.show.title, length(e.duration))
-                                .filter { it.isNotBlank() }
-                                .joinToString("  ·  "),
-                            13,
-                            color = Color(0xffe3d8f4),
-                            lines = 1,
-                        )
-                    }
-                    Chip(
-                        if (playing) "Open player"
-                        else if (app.position > 0) "Resume" else "Play now",
-                        if (playing) I.GraphicEq else I.PlayArrow,
-                        Color(0xffe4d7ff),
-                    ) {
-                        if (!playing) app.toggle(e)
-                        route.full = true
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Icon(
+                                if (playing) I.GraphicEq else I.Headphones,
+                                null,
+                                Modifier.size(17.dp),
+                                tint = Color(0xffffcfad),
+                            )
+                            Label(
+                                if (playing) "NOW PLAYING"
+                                else if (app.current == null) "FEATURED"
+                                else if (app.position > 0) "CONTINUE LISTENING" else "LISTEN AGAIN",
+                                11,
+                                true,
+                                Color(0xffffcfad),
+                            )
+                        }
+                        Column {
+                            Label(
+                                e.title,
+                                if (e.title.length > 44) 21 else 24,
+                                true,
+                                Color.White,
+                                lines = 3,
+                            )
+                            Gap(6)
+                            Label(
+                                listOf(e.show.title, length(e.duration))
+                                    .filter { it.isNotBlank() }
+                                    .joinToString("  ·  "),
+                                13,
+                                color = Color(0xffe3d8f4),
+                                lines = 1,
+                            )
+                        }
+                        Chip(
+                            if (playing) "Open player"
+                            else if (app.position > 0) "Resume" else "Play now",
+                            if (playing) I.GraphicEq else I.PlayArrow,
+                            Color(0xffe4d7ff),
+                        ) {
+                            if (!playing) app.toggle(e)
+                            route.full = true
+                        }
                     }
                 }
             }
-        }
         item {
-            Heading(if (app.followed.isEmpty()) "Popular shows" else "Your shows & picks") {
-                route.go(if (app.followed.isEmpty()) 3 else 2)
-                route.library = "Shows"
-            }
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            val shows = (app.followed.toList() + app.catalog).distinctBy { it.feed }
+            Row(
+                Modifier.padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                items((app.followed.toList() + app.catalog).distinctBy { it.feed }) { s ->
-                    Column(Modifier.width(110.dp).clickable { route.open(s) }) {
-                        Cover(s.art, Modifier.size(110.dp), 21)
-                        Gap(7)
-                        Label(s.title, 13, true, lines = 1)
+                Label(
+                    if (app.followed.isEmpty()) "Popular shows" else "Shows & picks",
+                    23,
+                    true,
+                    mod = Modifier.weight(1f),
+                )
+                listOf(I.GridView, I.ViewCarousel, A.FormatListBulleted).forEachIndexed {
+                    index,
+                    icon ->
+                    val option = listOf("Grid", "Shelf", "List")[index]
+                    val active = app.layout == option
+                    Round(
+                        icon,
+                        "$option layout",
+                        if (active) purple else Color(0xffefebf6),
+                        if (active) Color.White else ink,
+                        40,
+                        joined(index - 1),
+                        20,
+                    ) {
+                        app.layout(option)
+                    }
+                    Spacer(Modifier.width(2.dp))
+                }
+            }
+            Crossfade(
+                app.layout,
+                animationSpec = tween(if (app.motion) 230 else 0),
+                label = "Show layout",
+            ) { layout ->
+                if (layout == "List") {
+                    var all by
+                        androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                    Column {
+                        shows.take(if (all) shows.size else 4).forEach { ShowRow(it) }
+                        if (shows.size > 4)
+                            Chip(
+                                if (all) "Show fewer" else "See all ${shows.size} shows",
+                                mod = Modifier.padding(start = 20.dp),
+                            ) {
+                                all = !all
+                            }
+                    }
+                } else {
+                    val rows = if (layout == "Grid") 2 else 1
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 17.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(shows.chunked(rows)) { group ->
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                group.forEach { s ->
+                                    if (rows == 2)
+                                        Row(
+                                            Modifier.width(268.dp)
+                                                .clip(rnd(23))
+                                                .background(
+                                                    tones[shows.indexOf(s) % 6].copy(alpha = .62f)
+                                                )
+                                                .bounce { route.open(s) }
+                                                .padding(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Cover(s.art, Modifier.size(74.dp), 17)
+                                            Column(Modifier.weight(1f)) {
+                                                Label(s.title, 16, true, lines = 2)
+                                                Gap(3)
+                                                Label(s.author, 12, color = muted, lines = 1)
+                                            }
+                                        }
+                                    else
+                                        Column(Modifier.width(116.dp).bounce { route.open(s) }) {
+                                            Cover(s.art, Modifier.size(116.dp), 21)
+                                            Gap(7)
+                                            Label(s.title, 13, true, lines = 1)
+                                        }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -598,7 +672,7 @@ fun LibraryPage() {
                     Modifier.weight(1f)
                         .clip(rnd(22))
                         .background(if (i == idx) ink else tones[i])
-                        .clickable { route.library = options[i] }
+                        .bounce { route.library = options[i] }
                         .padding(vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -668,5 +742,104 @@ fun LibraryPage() {
                     }
             }
         }
+    }
+}
+
+@Composable
+fun SettingsPage() {
+    val app = wave.current
+    val route = nav.current
+    Column(
+        Modifier.fillMaxSize()
+            .systemBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(18.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Round(A.ArrowBack, "Back") { route.settings = false }
+            Label("Settings", 32, true)
+        }
+        @Composable
+        fun section(name: String) {
+            Gap(22)
+            Label(name, 18, true, purple)
+            Gap(10)
+        }
+        @Composable
+        fun option(
+            title: String,
+            hint: String,
+            value: Boolean,
+            key: String,
+            change: (Boolean) -> Unit,
+        ) {
+            val toggle: (Boolean) -> Unit = {
+                change(it)
+                app.prefs.edit().putBoolean(key, it).apply()
+            }
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(rnd(22))
+                    .background(Color(0xffefebf6))
+                    .clickable { toggle(!value) }
+                    .padding(16.dp, 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Label(title, 16, true)
+                    Label(hint, 13, color = muted)
+                }
+                Switch(value, toggle)
+            }
+            Gap(5)
+        }
+        @Composable
+        fun choices(list: List<String>, active: String, change: (String) -> Unit) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                list.forEachIndexed { i, it ->
+                    Chip(
+                        it,
+                        bg = if (it == active) purple else lavender,
+                        fg = if (it == active) Color.White else ink,
+                        mod = Modifier.weight(1f),
+                        shape = joined(i - 1),
+                    ) {
+                        change(it)
+                    }
+                }
+            }
+            Gap(12)
+        }
+        section("Home & motion")
+        choices(listOf("Grid", "Shelf", "List"), app.layout) { app.layout(it) }
+        option("Featured card", "Show the featured episode on Home", app.hero, "hero") {
+            app.hero = it
+        }
+        option("Expressive motion", "Tab transitions and springy buttons", app.motion, "motion") {
+            app.motion = it
+        }
+        section("Podcast playback")
+        option("Autoplay queue", "Play the next episode automatically", app.autoplay, "autoplay") {
+            app.autoplay = it
+        }
+        option("Skip silence", "Shorten pauses in speech", app.silence, "silence") {
+            if (it != app.silence) app.toggleSilence()
+        }
+        section("Double-tap skip")
+        choices(listOf("10 s", "15 s", "30 s"), "${app.jumpSeconds} s") {
+            app.jumpSeconds = it.substringBefore(" ").toInt()
+            app.prefs.edit().putInt("jump", app.jumpSeconds).apply()
+        }
+        Label(
+            "Double-tap the left or right side of the cover to rewind or fast-forward.",
+            14,
+            color = muted,
+        )
+        Gap(22)
+        Label("Wavecast 1.2", 13, true, muted)
     }
 }

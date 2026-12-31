@@ -5,8 +5,6 @@
 
 package app.wavecast
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -31,37 +29,21 @@ import androidx.compose.ui.unit.*
 import kotlin.math.*
 import kotlinx.coroutines.*
 
-fun youtube(link: String): Boolean {
-    val uri = Uri.parse(link)
-    val host = uri.host?.lowercase() ?: return false
-    return uri.scheme == "https" &&
-        (host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be")
-}
-
-fun Wave.launchUrl(url: String) {
-    if (!url.startsWith("https://")) return
-    runCatching {
-            startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }
-        .onFailure { say("Install a browser or YouTube to open this link.") }
-}
-
-fun Wave.youtubeSearch(term: String, music: Boolean) {
-    launchUrl(
+fun Nav.youtubeSearch(term: String, music: Boolean) {
+    sheet = ""
+    web =
         (if (music) "https://music.youtube.com/search?q="
-        else "https://www.youtube.com/results?search_query=") + encode(term.ifBlank { "podcasts" })
-    )
+        else "https://m.youtube.com/results?search_query=") + encode(term.ifBlank { "podcasts" })
 }
 
 @Composable
 fun LinkRow(url: String, inLibrary: Boolean) {
     val app = wave.current
+    val route = nav.current
     val isSaved = url in app.links
     Row(
         Modifier.fillMaxWidth()
-            .clickable { app.launchUrl(url) }
+            .clickable { route.web = url }
             .padding(horizontal = 19.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -69,7 +51,12 @@ fun LinkRow(url: String, inLibrary: Boolean) {
         Icon(I.SmartDisplay, null, tint = Color(0xffba1727))
         Column(Modifier.weight(1f)) {
             Label(if (url.contains("music.youtube")) "YouTube Music" else "YouTube", 16, true)
-            Label(url, 13, color = muted, lines = 2)
+            Label(
+                if (inLibrary) app.prefs.getString("videoTitle:" + url, url) ?: url else url,
+                13,
+                color = muted,
+                lines = 2,
+            )
         }
         Chip(if (isSaved) "Remove" else "Save") {
             if (isSaved) app.links.remove(url) else app.links.add(0, url)
@@ -92,7 +79,7 @@ fun SearchPage() {
         keyboard?.hide()
         if (q.isEmpty()) return
         when {
-            youtube(q) -> app.launchUrl(q)
+            youtube(q) -> route.web = q
             q.startsWith("https://") -> route.open(Show(feed = q))
             else ->
                 scope.launch {
@@ -162,7 +149,7 @@ fun SearchPage() {
                         Modifier.weight(.85f),
                         joined(-1),
                     ) {
-                        app.youtubeSearch(q, false)
+                        route.youtubeSearch(q, false)
                     }
                     Chip(
                         "YouTube Music",
@@ -172,11 +159,11 @@ fun SearchPage() {
                         Modifier.weight(1.15f),
                         joined(1),
                     ) {
-                        app.youtubeSearch(q, true)
+                        route.youtubeSearch(q, true)
                     }
                 }
                 Label(
-                    "Searches open in the YouTube apps or your browser.",
+                    "Browse here or paste a YouTube episode or playlist link.",
                     12,
                     color = muted,
                     mod = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),

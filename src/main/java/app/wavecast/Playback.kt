@@ -44,6 +44,17 @@ class Wave : Application() {
     var playing by mutableStateOf(false)
     var buffering by mutableStateOf(false)
     var speed by mutableFloatStateOf(1f)
+    var motion by mutableStateOf(true)
+    var autoplay by mutableStateOf(true)
+    var hero by mutableStateOf(true)
+    var layout by mutableStateOf("Grid")
+    var jumpSeconds by mutableIntStateOf(15)
+
+    fun layout(value: String) {
+        layout = value
+        prefs.edit().putString("layout", value).apply()
+    }
+
     var silence by mutableStateOf(false)
     var showSpeed by mutableStateOf(false)
     var chapters by mutableStateOf<List<Cue>>(emptyList())
@@ -166,6 +177,11 @@ class Wave : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        motion = prefs.getBoolean("motion", true)
+        autoplay = prefs.getBoolean("autoplay", true)
+        hero = prefs.getBoolean("hero", true)
+        layout = prefs.getString("layout", "Grid") ?: "Grid"
+        jumpSeconds = prefs.getInt("jump", 15)
         followed.addAll(load<Show>("followed"))
         likes.addAll(load<Episode>("likes"))
         queue.addAll(load<Episode>("queue"))
@@ -504,7 +520,7 @@ class Radio : MediaSessionService() {
                             player.playbackState == Player.STATE_ENDED
                     ) {
                         if (app.sleepTime < 0) app.timer(0)
-                        else app.queue.firstOrNull()?.let { app.play(it) }
+                        else if (app.autoplay) app.queue.firstOrNull()?.let { app.play(it) }
                     }
                 }
             }

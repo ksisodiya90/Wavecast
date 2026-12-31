@@ -8,6 +8,7 @@ package app.wavecast
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -109,10 +110,7 @@ fun Round(
     iconSize: Int = 23,
     action: () -> Unit,
 ) {
-    Box(
-        Modifier.size(size.dp).clip(shape).background(bg).clickable(onClick = action),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(Modifier.size(size.dp).bounce(bg, shape, action), contentAlignment = Alignment.Center) {
         Icon(icon, desc, Modifier.size(iconSize.dp), tint = fg)
     }
 }
@@ -129,9 +127,7 @@ fun Chip(
 ) {
     Row(
         mod.heightIn(min = 42.dp)
-            .clip(shape)
-            .background(bg)
-            .clickable(onClick = action)
+            .bounce(bg, shape, action)
             .padding(horizontal = 15.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -365,3 +361,26 @@ fun Empty(icon: ImageVector, title: String, hint: String) {
         Label(hint, 15, color = muted, center = true)
     }
 }
+
+fun Modifier.bounce(fill: Color? = null, form: Shape = pill, action: () -> Unit): Modifier =
+    composed {
+        val source = remember { MutableInteractionSource() }
+        val down by source.collectIsPressedAsState()
+        val enabled = wave.current.motion
+        val scale by
+            animateFloatAsState(
+                if (down && enabled) .89f else 1f,
+                if (!enabled) snap() else if (down) tween(60) else spring(.42f, 680f),
+                label = "Button press",
+            )
+        graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(if (fill != null) Modifier.clip(form).background(fill) else Modifier)
+            .clickable(
+                interactionSource = source,
+                indication = LocalIndication.current,
+                onClick = action,
+            )
+    }

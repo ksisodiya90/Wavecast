@@ -44,6 +44,8 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 
 class Nav : androidx.lifecycle.ViewModel() {
+    var web by mutableStateOf("")
+    var settings by mutableStateOf(false)
     var tab by mutableIntStateOf(0)
     var show by mutableStateOf<Show?>(null)
     var full by mutableStateOf(false)
@@ -54,6 +56,8 @@ class Nav : androidx.lifecycle.ViewModel() {
     var hits by mutableStateOf<List<Show>?>(null)
 
     fun go(i: Int) {
+        settings = false
+        web = ""
         tab = i
         show = null
         full = false
@@ -99,6 +103,10 @@ class MainActivity : ComponentActivity() {
                             primaryContainer = lavender,
                         )
                 ) {
+                    if (route.web.isNotEmpty()) {
+                        VideoPage(route.web)
+                        return@MaterialExpressiveTheme
+                    }
                     val darkPage = route.full || route.show != null
                     val current = app.current
                     val panel = remember { PanelMotion() }
@@ -108,8 +116,11 @@ class MainActivity : ComponentActivity() {
                             route.show == null && panel.progress < .95f
                         bars.isAppearanceLightNavigationBars = current == null && !darkPage
                     }
-                    BackHandler(route.full || route.show != null || route.tab != 0) {
+                    BackHandler(
+                        route.settings || route.full || route.show != null || route.tab != 0
+                    ) {
                         if (route.full) route.full = false
+                        else if (route.settings) route.settings = false
                         else if (route.show != null) route.show = null else route.go(0)
                     }
                     val holder = rememberSaveableStateHolder()
@@ -144,14 +155,32 @@ class MainActivity : ComponentActivity() {
                                     .background(paper)
                             ) {
                                 val show = route.show
-                                if (show != null) ShowPage(show)
+                                if (route.settings) SettingsPage()
+                                else if (show != null) ShowPage(show)
                                 else {
-                                    holder.SaveableStateProvider(route.tab) {
-                                        when (route.tab) {
-                                            0 -> Home()
-                                            1 -> QueuePage()
-                                            2 -> LibraryPage()
-                                            else -> SearchPage()
+                                    AnimatedContent(
+                                        route.tab,
+                                        transitionSpec = {
+                                            val dir = if (targetState > initialState) 1 else -1
+                                            if (!app.motion)
+                                                EnterTransition.None togetherWith
+                                                    ExitTransition.None
+                                            else
+                                                (slideInHorizontally(tween(320)) { dir * it / 5 } +
+                                                    fadeIn(tween(230))) togetherWith
+                                                    (slideOutHorizontally(tween(210)) {
+                                                        -dir * it / 5
+                                                    } + fadeOut(tween(145)))
+                                        },
+                                        label = "Navigate",
+                                    ) { page ->
+                                        holder.SaveableStateProvider(page) {
+                                            when (page) {
+                                                0 -> Home()
+                                                1 -> QueuePage()
+                                                2 -> LibraryPage()
+                                                else -> SearchPage()
+                                            }
                                         }
                                     }
                                     Dock(
@@ -181,12 +210,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun incoming(i: Intent) {
-        if (i.action == "player") route.full = true
+        if (i.action == "player") {
+            route.web = ""
+            route.full = true
+        }
         if (i.action == Intent.ACTION_SEND) {
             val raw = i.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
             route.go(3)
             route.query = Regex("""https://\S+""").find(raw)?.value ?: raw
             route.hits = null
+            if (youtube(route.query)) route.web = route.query
         }
     }
 
@@ -208,19 +241,25 @@ fun Dock(mod: Modifier) {
             .padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        listOf(I.Inbox, A.QueueMusic, I.LibraryMusic, I.Search).forEachIndexed { i, icon ->
+        listOf(I.Home, A.QueueMusic, I.LibraryMusic, I.Search).forEachIndexed { i, icon ->
             val bg by
                 animateColorAsState(if (i == route.tab) Color(0xffcbc1ff) else Color.Transparent)
             Box(
-                Modifier.weight(1f).height(48.dp).clip(pill).background(bg).clickable {
-                    route.go(i)
-                },
+                Modifier.weight(1f).height(48.dp).bounce(bg, pill) { route.go(i) },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     icon,
                     listOf("Home", "Up next", "Library", "Search")[i],
-                    Modifier.size(24.dp),
+                    Modifier.size(24.dp)
+                        .scale(
+                            animateFloatAsState(
+                                    if (i == route.tab && wave.current.motion) 1.14f else 1f,
+                                    spring(.46f, 500f),
+                                    label = "Selected tab",
+                                )
+                                .value
+                        ),
                     tint = ink,
                 )
             }
@@ -362,9 +401,7 @@ fun MiniPlayer(e: Episode) {
                 app.seek(app.position - 30000)
             }
             Box(
-                Modifier.size(54.dp, 48.dp).clip(rnd(8)).background(Color(0xff4e6383)).clickable {
-                    app.toggle(e)
-                },
+                Modifier.size(54.dp, 48.dp).bounce(Color(0xff4e6383), rnd(8)) { app.toggle(e) },
                 contentAlignment = Alignment.Center,
             ) {
                 CircularProgressIndicator(
