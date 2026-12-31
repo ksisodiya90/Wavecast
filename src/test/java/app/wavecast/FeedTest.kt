@@ -55,3 +55,49 @@ class FeedTest {
         assertEquals(intro, p)
     }
 }
+
+class VideoTest {
+    @Test
+    fun watchLinks() {
+        assertEquals(
+            "https://music.youtube.com/watch?v=abcdefghijk",
+            watchPage("https://music.youtube.com/watch?v=abcdefghijk&si=ref"),
+        )
+        assertEquals(
+            "https://m.youtube.com/watch?v=abcdefghijk&t=16",
+            watchPage("https://youtu.be/abcdefghijk?t=16s"),
+        )
+        assertEquals(
+            "https://m.youtube.com/playlist?list=PL123",
+            watchPage("https://www.youtube.com/playlist?list=PL123"),
+        )
+    }
+
+    @Test
+    fun shareLinks() {
+        val embed = "https://www.youtube.com/embed/abcdefghijk?playsinline=1&fs=0"
+        assertEquals(embed, videoTarget("https://music.youtube.com/watch?v=abcdefghijk&si=ref"))
+        assertEquals(embed + "&start=90", videoTarget("https://youtu.be/abcdefghijk?t=90s"))
+        assertEquals(embed, videoTarget("https://www.youtube.com/live/abcdefghijk"))
+        assertEquals(
+            embed + "&list=PL123",
+            videoTarget("https://youtube.com/watch?v=abcdefghijk&list=PL123"),
+        )
+        assertEquals(
+            "https://www.youtube.com/embed/videoseries?playsinline=1&fs=0&list=PL123",
+            videoTarget("https://music.youtube.com/playlist?list=PL123"),
+        )
+    }
+
+    @Test
+    fun rejectedLinks() {
+        for (url in
+            listOf(
+                "https://youtube.com.example.org/watch?v=abcdefghijk",
+                "http://youtube.com",
+                "https://youtube.com@invalid.test",
+                "javascript:alert(1)",
+                "https://www.youtube.com:8080/",
+            )) assertNull(videoTarget(url))
+    }
+}
