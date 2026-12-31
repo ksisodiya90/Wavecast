@@ -1,0 +1,79 @@
+plugins {
+    id 'com.android.application' version '8.11.2'
+    id 'org.jetbrains.kotlin.android' version '2.2.20'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.2.20'
+}
+android {
+    namespace 'app.wavecast'
+    testBuildType = "compact"
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.wavecast'
+        minSdk 26
+        targetSdk 36
+        versionCode 2
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        versionName '1.1'
+    }
+    buildFeatures { compose true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildTypes {
+        debug { debuggable false }
+        compact {
+            initWith debug
+            matchingFallbacks = ['debug']
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    packaging { jniLibs.useLegacyPackaging = true; resources.excludes += ['META-INF/AL2.0','META-INF/LGPL2.1'] }
+}
+kotlin { jvmToolchain(17) }
+dependencies {
+    implementation 'androidx.activity:activity-compose:1.11.0'
+    implementation 'androidx.compose.material3:material3:1.5.0-alpha06'
+    implementation 'androidx.compose.material:material-icons-extended:1.7.8'
+    implementation 'androidx.compose.ui:ui:1.9.4'
+    implementation 'androidx.compose.foundation:foundation:1.9.4'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4'
+    implementation 'androidx.media3:media3-exoplayer:1.8.0'
+    implementation 'androidx.media3:media3-session:1.8.0'
+    implementation 'io.coil-kt:coil-compose:2.7.0'
+    implementation "com.google.code.gson:gson:2.11.0"
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+    implementation 'net.java.dev.jna:jna:5.18.1@aar'
+    androidTestImplementation "androidx.test:runner:1.6.2"
+    androidTestImplementation "androidx.test.ext:junit:1.2.1"
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
+
+// Store the verbatim speech model in chunks below the web upload limit.
+// Reassembly is local, reproducible and checked before packaging.
+def voiceParts = fileTree('model') { include 'english.zip.part-*' }
+def modelAssets = layout.buildDirectory.dir('generated/english-model')
+def assembleModel = tasks.register('assembleSpeechModel') {
+    inputs.files(voiceParts)
+    outputs.dir(modelAssets)
+    doLast {
+        def output = modelAssets.get().file('model.zip').asFile
+        output.parentFile.mkdirs()
+        def digest = java.security.MessageDigest.getInstance('SHA-256')
+        output.withOutputStream { stream ->
+            def checked = new java.security.DigestOutputStream(stream, digest)
+            voiceParts.files.sort { it.name }.each { part ->
+                part.withInputStream { input -> input.transferTo(checked) }
+            }
+            checked.flush()
+        }
+        if (digest.digest().encodeHex().toString() != '30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498') {
+            throw new GradleException('Speech model is incomplete. Restore the files in model/.')
+        }
+    }
+}
+android.sourceSets.main.assets.srcDir(modelAssets)
+tasks.named('preBuild').configure { dependsOn(assembleModel) }
