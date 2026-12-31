@@ -1,4 +1,4 @@
-# Building Wavecast 1.1
+# Building Wavecast 1.2
 
 Use JDK 17 and an Android SDK containing platform 36 and Build Tools 35.0.0. Set `ANDROID_HOME` to your SDK. The checked-in Gradle wrapper downloads Gradle 8.13 and verifies its checksum.
 

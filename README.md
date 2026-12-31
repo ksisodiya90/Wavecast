@@ -2,18 +2,20 @@
 
 A free podcast player for Android 8.0 and later, built with Material 3 Expressive.
 
-**[Download Wavecast 1.1 APK](https://github.com/ksisodiya90/Wavecast/releases/download/v1.1/Wavecast-1.1.apk)** · 55.5 MiB · [Release notes and checksum](https://github.com/ksisodiya90/Wavecast/releases/tag/v1.1)
+**[Download Wavecast 1.2 APK](https://github.com/ksisodiya90/Wavecast/releases/download/v1.2/Wavecast-1.2.apk)** · [Release notes and checksum](https://github.com/ksisodiya90/Wavecast/releases/tag/v1.2)
 
-| Home | Mini-player | Now playing | Podcast |
-|:---:|:---:|:---:|:---:|
-| ![Browse shows and episodes](Home.png) | ![Compact playback controls](Mini-player.png) | ![Full player with speed and bookmarks](Player.png) | ![Show and episode list](Show.png) |
+| Horizontal grid | List | Settings |
+|:---:|:---:|:---:|
+| ![Home grid](Home.png) | ![Home list](List.png) | ![Playback and motion preferences](Settings.png) |
 
-Swipe down on the cover to minimize the player or swipe up on the mini-player to expand it. Double-tap the left or right side of the cover to jump 15 seconds.
+Switch between a two-row grid, a shelf and a list on Home. Tap the gear to customize motion, the featured card, queue autoplay, silence skipping and double-tap seek time.
 
-Follow RSS podcasts, queue episodes and listen offline. Jump to chapters, save bookmarks, skip silence, save a speed per show, adjust playback from 0.5× to 3× or set a sleep timer.
+| Mini-player | Now playing | Podcast |
+|:---:|:---:|:---:|
+| ![Mini-player](Mini-player.png) | ![Player controls](Player.png) | ![Show details](Show.png) |
 
-Search published transcripts or generate English transcripts on your phone from downloaded episodes. YouTube and YouTube Music links open in their apps or your browser.
+Swipe down on the cover to minimize or up from the mini-player to expand. Double-tap either side to seek. Follow RSS podcasts, queue episodes, listen offline, save bookmarks and adjust speed per show. Explore chapters or tap a timed transcript line to jump to the audio. Generate offline English transcripts from downloads.
 
-Tap a timed transcript line to jump to the audio. Episodes without chapter metadata or timestamps offer time jumps instead.
+Search YouTube or YouTube Music, paste a link, or share a podcast to Wavecast. Bookmark pages under Library → YouTube. Video playback stays inside Wavecast and requires an internet connection and a visible player. YouTube controls availability and embedding. Downloads, background listening and offline transcription are for RSS audio.
 
 [Build from source](BUILDING.md)
