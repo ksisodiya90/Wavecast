@@ -1,0 +1,7 @@
+Wavecast uses Vosk Android and the unmodified vosk-model-small-en-us-0.15 English speech model from Alpha Cephei, under Apache License 2.0.
+https://alphacephei.com/vosk/models
+https://github.com/alphacep/vosk-api
+JNA is distributed under its Apache License 2.0 option.
+AndroidX, Material icons, Coil, OkHttp and Gson are distributed under Apache License 2.0.
+Podcast listings are provided via the iTunes Search API and publisher feeds. Shows and artwork belong to their respective publishers.
+Sound Check is an original example episode with AI-generated voices.
