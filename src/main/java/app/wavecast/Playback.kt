@@ -9,6 +9,8 @@ import android.widget.Toast
 import androidx.compose.runtime.*
 import androidx.media3.common.*
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.extractor.metadata.id3.ChapterFrame
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.session.*
 import java.io.File
 import kotlinx.coroutines.*
@@ -42,6 +44,87 @@ class Wave : Application() {
     var playing by mutableStateOf(false)
     var buffering by mutableStateOf(false)
     var speed by mutableFloatStateOf(1f)
+    var silence by mutableStateOf(false)
+    var showSpeed by mutableStateOf(false)
+    var chapters by mutableStateOf<List<Cue>>(emptyList())
+    var embedded by mutableStateOf<List<Cue>>(emptyList())
+    var checkingChapters by mutableStateOf(false)
+    private var chapterJob: Job? = null
+
+    fun readChapters(ep: Episode) {
+        chapterJob?.cancel()
+        embedded = emptyList()
+        chapters = ep.marks.ifEmpty { noteChapters(ep.desc) }
+        checkingChapters = false
+        if (ep.chapters.isBlank()) return
+        checkingChapters = true
+        chapterJob =
+            scope.launch {
+                try {
+                    val result =
+                        withContext(Dispatchers.IO) {
+                            val file = File(filesDir, ep.id + ".chapters.json")
+                            val known =
+                                if (file.isFile)
+                                    runCatching { chapterJson(file.readText()) }.getOrNull()
+                                else null
+                            known?.takeIf { it.isNotEmpty() }
+                                ?: runCatching {
+                                        val json = fetch(ep.chapters)
+                                        chapterJson(json).also {
+                                            if (it.isNotEmpty())
+                                                runCatching { file.writeText(json) }
+                                        }
+                                    }
+                                    .getOrNull()
+                        }
+                    if (!result.isNullOrEmpty()) chapters = result
+                } finally {
+                    if (current?.id == ep.id) checkingChapters = false
+                }
+            }
+    }
+
+    fun activeChapters() =
+        chapters.ifEmpty { embedded }.filter { it.at >= 0 && (duration <= 0 || it.at < duration) }
+
+    fun jumpToCue(at: Long) {
+        val e = current ?: return
+        val p = engine
+        if (
+            p == null ||
+                p.currentMediaItem?.mediaId != e.id ||
+                p.playbackState == Player.STATE_ENDED ||
+                p.playbackState == Player.STATE_IDLE
+        )
+            play(e, at)
+        else {
+            seek(at)
+            p.play()
+        }
+    }
+
+    fun toggleSilence() {
+        silence = !silence
+        engine?.skipSilenceEnabled = silence
+        prefs.edit().putBoolean("silence", silence).apply()
+    }
+
+    fun restoreSpeed(e: Episode) {
+        val key = "rate-" + e.show.feed
+        showSpeed = prefs.contains(key)
+        speed = prefs.getFloat(key, prefs.getFloat("speed", 1f))
+    }
+
+    fun toggleShowRate() {
+        val e = current ?: return
+        val key = "rate-" + e.show.feed
+        if (showSpeed) prefs.edit().remove(key).apply()
+        else prefs.edit().putFloat(key, speed).apply()
+        restoreSpeed(e)
+        engine?.setPlaybackSpeed(speed)
+    }
+
     var sleepTime by mutableLongStateOf(0)
     var remaining by mutableLongStateOf(0)
     var engine: ExoPlayer? = null
@@ -49,6 +132,8 @@ class Wave : Application() {
     var transcribing by mutableStateOf("")
     var percent by mutableIntStateOf(0)
     var transcriptRevision by mutableIntStateOf(0)
+    var partialLines by mutableStateOf<List<Cue>>(emptyList())
+    var draftLine by mutableStateOf("")
 
     fun say(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
@@ -92,6 +177,11 @@ class Wave : Application() {
         position = current?.let { resume(it) } ?: 0
         duration = current?.duration ?: 0
         speed = prefs.getFloat("speed", 1f)
+        silence = prefs.getBoolean("silence", false)
+        current?.let {
+            restoreSpeed(it)
+            readChapters(it)
+        }
         feeds["original"] = listOf(intro)
     }
 
@@ -224,6 +314,8 @@ class Wave : Application() {
         persist()
         val start = at ?: resume(e)
         current = e
+        readChapters(e)
+        restoreSpeed(e)
         position = start
         duration = e.duration
         history.removeAll { it.id == e.id }
@@ -269,7 +361,10 @@ class Wave : Application() {
     fun setRate(rate: Float) {
         speed = rate
         engine?.setPlaybackSpeed(rate)
-        prefs.edit().putFloat("speed", rate).apply()
+        prefs
+            .edit()
+            .putFloat(if (showSpeed) "rate-" + current?.show?.feed else "speed", rate)
+            .apply()
     }
 
     fun timer(minutes: Int) {
@@ -287,6 +382,8 @@ class Wave : Application() {
             say("Download this episode first")
             return
         }
+        partialLines = emptyList()
+        draftLine = ""
         transcribing = e.id
         percent = 0
         transcriptJob =
@@ -294,10 +391,30 @@ class Wave : Application() {
                 try {
                     val cues =
                         withContext(Dispatchers.Default) {
-                            recognize(e) { value -> scope.launch { percent = value } }
+                            recognize(
+                                e,
+                                onLines = { lines ->
+                                    scope.launch {
+                                        if (transcribing == e.id)
+                                            partialLines = (partialLines + lines).sortedBy { it.at }
+                                    }
+                                },
+                                onDraft = { line ->
+                                    scope.launch { if (transcribing == e.id) draftLine = line }
+                                },
+                            ) { value ->
+                                if (value > percent)
+                                    scope.launch {
+                                        if (transcribing == e.id) percent = maxOf(value, percent)
+                                    }
+                            }
                         }
                     check(cues.isNotEmpty())
-                    words(e).writeText(gson.toJson(cues))
+                    withContext(Dispatchers.IO) {
+                        val temp = File(filesDir, e.id + ".working")
+                        temp.writeText(gson.toJson(cues))
+                        check(temp.renameTo(words(e)))
+                    }
                     transcriptRevision++
                     say("Transcript ready")
                 } catch (_: CancellationException) {
@@ -334,6 +451,7 @@ class Radio : MediaSessionService() {
                 .setWakeMode(C.WAKE_MODE_NETWORK)
                 .build()
         app.engine = p
+        p.skipSilenceEnabled = app.silence
         session =
             MediaSession.Builder(this, p)
                 .setSessionActivity(
@@ -347,6 +465,28 @@ class Radio : MediaSessionService() {
                 .build()
         p.addListener(
             object : Player.Listener {
+                override fun onTracksChanged(tracks: Tracks) {
+                    val chapters = mutableListOf<Cue>()
+                    for (group in tracks.groups) for (i in 0 until group.length) {
+                        val metadata = group.getTrackFormat(i).metadata ?: continue
+                        for (index in 0 until metadata.length()) {
+                            val frame = metadata[index] as? ChapterFrame ?: continue
+                            val title =
+                                (0 until frame.subFrameCount)
+                                    .mapNotNull { frame.getSubFrame(it) as? TextInformationFrame }
+                                    .firstOrNull { it.id == "TIT2" }
+                                    ?.values
+                                    ?.firstOrNull()
+                            chapters +=
+                                Cue(
+                                    frame.startTimeMs.toLong(),
+                                    title ?: "Chapter " + (chapters.size + 1),
+                                )
+                        }
+                    }
+                    app.embedded = chapters.distinctBy { it.at }.sortedBy { it.at }
+                }
+
                 override fun onPlayerError(error: PlaybackException) {
                     app.say("Can’t play this episode. Check the connection or try a different one.")
                 }

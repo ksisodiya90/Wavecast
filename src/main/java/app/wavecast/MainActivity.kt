@@ -16,7 +16,7 @@ import androidx.activity.viewModels
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -29,7 +29,9 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
@@ -99,9 +101,11 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val darkPage = route.full || route.show != null
                     val current = app.current
+                    val panel = remember { PanelMotion() }
                     SideEffect {
                         val bars = WindowCompat.getInsetsController(window, window.decorView)
-                        bars.isAppearanceLightStatusBars = !darkPage
+                        bars.isAppearanceLightStatusBars =
+                            route.show == null && panel.progress < .95f
                         bars.isAppearanceLightNavigationBars = current == null && !darkPage
                     }
                     BackHandler(route.full || route.show != null || route.tab != 0) {
@@ -109,10 +113,20 @@ class MainActivity : ComponentActivity() {
                         else if (route.show != null) route.show = null else route.go(0)
                     }
                     val holder = rememberSaveableStateHolder()
+                    val density = LocalDensity.current
+                    val miniHeight =
+                        if (current == null) 0
+                        else
+                            with(density) { 66.dp.roundToPx() } +
+                                WindowInsets.navigationBars.getBottom(density)
+                    LaunchedEffect(route.full, current != null) {
+                        panel.settle(route.full && current != null)
+                    }
                     Box(
                         Modifier.fillMaxSize()
                             .background(if (current == null) paper else Color.Black)
-                            .imePadding(),
+                            .imePadding()
+                            .followPlayer(panel, route, miniHeight),
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         Column(Modifier.widthIn(max = 660.dp).fillMaxSize()) {
@@ -150,15 +164,10 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
-                            if (current != null) MiniPlayer(current)
+                            if (current != null)
+                                Spacer(Modifier.height(with(density) { miniHeight.toDp() }))
                         }
-                        AnimatedVisibility(
-                            route.full && current != null,
-                            enter = slideInVertically { it },
-                            exit = slideOutVertically { it },
-                        ) {
-                            current?.let { PlayerPage(it) }
-                        }
+                        if (current != null) PlayerSurface(current, panel, miniHeight)
                         if (route.sheet != "") Sheets()
                     }
                 }
@@ -219,17 +228,114 @@ fun Dock(mod: Modifier) {
     }
 }
 
-fun Modifier.verticalSwipe(up: Boolean, open: () -> Unit) =
-    pointerInput(up) {
-        var delta = 0f
-        detectVerticalDragGestures(
-            onDragStart = { delta = 0f },
-            onDragEnd = { if ((if (up) -delta else delta) > 38.dp.toPx()) open() },
-        ) { change, y ->
-            change.consume()
-            delta += y
+// The drag lives on a stationary parent. Neither the sliding artwork nor a
+// recomposition at the mini-player boundary can change its coordinate frame.
+private class PanelMotion {
+    var progress by mutableFloatStateOf(0f)
+    var animation: Job? = null
+
+    suspend fun settle(open: Boolean) {
+        animation?.cancel()
+        coroutineScope {
+            animation = launch {
+                val end = if (open) 1f else 0f
+                if (progress != end)
+                    animate(
+                        progress,
+                        end,
+                        animationSpec =
+                            spring(
+                                dampingRatio = 1f,
+                                stiffness = 510f,
+                                visibilityThreshold = .0005f,
+                            ),
+                    ) { value, _ ->
+                        progress = value.coerceIn(0f, 1f)
+                    }
+                progress = end
+            }
         }
     }
+}
+
+private fun Modifier.followPlayer(panel: PanelMotion, route: Nav, miniHeight: Int) =
+    if (miniHeight == 0) this
+    else
+        pointerInput(panel, miniHeight) {
+            val scope = CoroutineScope(currentCoroutineContext())
+            awaitEachGesture {
+                val down =
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val travel = (size.height - miniHeight).coerceAtLeast(1)
+                val top = travel * (1f - panel.progress)
+                if (route.sheet.isNotEmpty() || down.position.y < top) return@awaitEachGesture
+                val initial = panel.progress
+                val tracker = VelocityTracker()
+                tracker.addPosition(down.uptimeMillis, down.position)
+                var dragging = false
+                var cancelled = true
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    if (!change.pressed) {
+                        cancelled = false
+                        break
+                    }
+                    val delta = change.position - down.position
+                    if (!dragging) {
+                        if (
+                            abs(delta.x) > viewConfiguration.touchSlop &&
+                                abs(delta.x) > abs(delta.y)
+                        )
+                            return@awaitEachGesture
+                        if (abs(delta.y) <= viewConfiguration.touchSlop) continue
+                        if (
+                            initial >= 1f &&
+                                (delta.y < 0 ||
+                                    down.position.y > max(240.dp.toPx(), size.height * .56f))
+                        )
+                            return@awaitEachGesture
+                        if (initial <= 0f && delta.y > 0) return@awaitEachGesture
+                        panel.animation?.cancel()
+                        dragging = true
+                    }
+                    change.consume()
+                    panel.progress = (initial - delta.y / travel).coerceIn(0f, 1f)
+                }
+                if (dragging) {
+                    val velocity = tracker.calculateVelocity().y
+                    val target =
+                        when {
+                            cancelled -> route.full
+                            abs(velocity) > 550.dp.toPx() -> velocity < 0
+                            route.full -> panel.progress > .72f
+                            else -> panel.progress > .28f
+                        }
+                    if (route.full != target) route.full = target
+                    else scope.launch { panel.settle(target) }
+                }
+            }
+        }
+
+@Composable
+private fun PlayerSurface(e: Episode, panel: PanelMotion, miniHeight: Int) {
+    val fraction = panel.progress
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val travel = (constraints.maxHeight - miniHeight).coerceAtLeast(0)
+        val radius = 32.dp * (1f - fraction)
+        Box(
+            Modifier.fillMaxSize()
+                .offset { IntOffset(0, ((1f - fraction) * travel).roundToInt()) }
+                .clip(RoundedCornerShape(topStart = radius, topEnd = radius))
+                .background(Color.Black)
+        ) {
+            if (fraction > 0f) PlayerPage(e, fraction)
+            if (fraction < .23f)
+                Box(Modifier.graphicsLayer { alpha = 1f - fraction / .23f }) { MiniPlayer(e) }
+        }
+    }
+}
 
 @Composable
 fun MiniPlayer(e: Episode) {
@@ -241,7 +347,6 @@ fun MiniPlayer(e: Episode) {
             .background(Color.Black)
             .navigationBarsPadding()
             .height(66.dp)
-            .verticalSwipe(true) { route.full = true }
             .clickable { route.full = true }
             .padding(horizontal = 17.dp)
     ) {

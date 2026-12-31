@@ -143,6 +143,14 @@ fun readFeed(source: Show): List<Episode> =
                     buf.setLength(0)
                     fun attr(s: String) = xml.getAttributeValue(null, s).orEmpty()
                     val url = attr("url").https()
+                    val resource =
+                        attr("url")
+                            .ifBlank { attr("href") }
+                            .let { ref ->
+                                if (ref.isBlank()) ""
+                                else
+                                    response.request.url.resolve(ref)?.toString()?.https().orEmpty()
+                            }
                     when (node) {
                         "item",
                         "entry" -> {
@@ -164,11 +172,17 @@ fun readFeed(source: Show): List<Episode> =
                         "link" ->
                             if (item && attr("rel") == "enclosure")
                                 fields["audio"] = attr("href").https()
-                        "podcast:chapters" -> fields["chapters"] = url
-                        "psc:chapter" -> marks += Cue(timeMs(attr("start")), attr("title"))
+                        "podcast:chapters",
+                        "podcast2:chapters" ->
+                            if (resource.isNotBlank()) fields["chapters"] = resource
+                        "psc:chapter",
+                        "podlove:chapter",
+                        "chapter" ->
+                            if (item && attr("start").isNotBlank())
+                                marks += Cue(timeMs(attr("start")), attr("title"))
                         "podcast:transcript" ->
                             if ("transcript" !in fields || attr("type").contains("vtt")) {
-                                fields["transcript"] = url
+                                fields["transcript"] = resource
                                 fields["type"] = attr("type")
                             }
                     }
@@ -237,7 +251,19 @@ fun readFeed(source: Show): List<Episode> =
                                     get("chapters"),
                                     get("transcript"),
                                     get("type"),
-                                    marks.toList().ifEmpty { noteChapters(desc) },
+                                    marks.toList().ifEmpty {
+                                        listOf(
+                                                "description",
+                                                "content:encoded",
+                                                "summary",
+                                                "itunes:summary",
+                                            )
+                                            .mapNotNull { fields[it] }
+                                            .distinct()
+                                            .map { noteChapters(clean(it)) }
+                                            .maxByOrNull { it.size }
+                                            .orEmpty()
+                                    },
                                     get("link").https(),
                                     get("guid", "id"),
                                 )
@@ -251,24 +277,88 @@ fun readFeed(source: Show): List<Episode> =
         list.distinctBy { it.id }.also { check(it.isNotEmpty()) { "No playable episodes found" } }
     }
 
-fun noteChapters(text: String) =
-    Regex("""(?m)^[ \t]*[•(\[]?(\d{1,3}:\d{2}(?::\d{2})?)[)\]]?[\s\-–—:]+([^\n]{2,140})$""")
-        .findAll(text)
-        .map { Cue(timeMs(it.groupValues[1]), it.groupValues[2].trim()) }
-        .toList()
-        .sortedBy { it.at }
+private val timestamp = Regex("""(?<![\d:])(?:\d{1,3}:)?\d{1,3}:\d{2}(?:[.,]\d{1,3})?(?![\d:])""")
+
+fun noteChapters(text: String): List<Cue> {
+    val result = mutableListOf<Cue>()
+    val lines = text.replace('\u00a0', ' ').lines().map { it.trim() }.filter { it.isNotEmpty() }
+    for ((i, line) in lines.withIndex()) {
+        val stamps = timestamp.findAll(line).toList()
+        if (stamps.isEmpty()) continue
+        fun tidy(t: String) =
+            t.trim()
+                .trim(
+                    ' ',
+                    '•',
+                    '-',
+                    '–',
+                    '—',
+                    '|',
+                    ':',
+                    '[',
+                    ']',
+                    '(',
+                    ')',
+                    '*',
+                    '·',
+                    '#',
+                    '▶',
+                    '→',
+                    '⏱',
+                    '️',
+                    '.',
+                )
+        for ((k, match) in stamps.withIndex()) {
+            val before = line.take(match.range.first)
+            if (before.endsWith("://") || before.contains("http") || before.endsWith("/")) continue
+            val after =
+                line.substring(
+                    match.range.last + 1,
+                    stamps.getOrNull(k + 1)?.range?.first ?: line.length,
+                )
+            val prefix = tidy(before)
+            if (k == 0 && prefix.length > 16 && tidy(after).isNotEmpty()) continue
+            var title =
+                if (after.trim().any { it.isLetterOrDigit() })
+                    after.trimStart { it.isWhitespace() || it in "•-–—|:])*·#▶→⏱️." }.trimEnd()
+                else tidy(after)
+            if (title.isEmpty() && k == 0) title = prefix
+            if (title.isEmpty() && i + 1 < lines.size && !timestamp.containsMatchIn(lines[i + 1]))
+                title = tidy(lines[i + 1])
+            if (title.length in 1..180) result.add(Cue(timeMs(match.value), title))
+        }
+    }
+    return result.distinctBy { it.at }.sortedBy { it.at }
+}
 
 fun chapterJson(s: String): List<Cue> {
-    val a = JSONObject(s).getJSONArray("chapters")
+    val raw = s.trim().removePrefix("\uFEFF")
+    val a = if (raw.startsWith("[")) JSONArray(raw) else JSONObject(raw).getJSONArray("chapters")
     return (0 until a.length())
-        .map { a.getJSONObject(it) }
-        .mapIndexed { i, o ->
-            Cue(
-                (o.optDouble("startTime", 0.0) * 1000).toLong(),
-                o.optString("title").ifBlank { "Chapter " + (i + 1) },
-            )
+        .mapNotNull { i ->
+            val o = a.optJSONObject(i) ?: return@mapNotNull null
+            if (!o.optBoolean("toc", true)) return@mapNotNull null
+            val value = o.optString("startTime", o.optString("start")).trim()
+            if (value.toDoubleOrNull() == null && !timestamp.matches(value)) return@mapNotNull null
+            Cue(timeMs(value), o.optString("title").ifBlank { "Chapter " + (i + 1) })
         }
+        .distinctBy { it.at }
         .sortedBy { it.at }
+}
+
+fun timeJumps(duration: Long): List<Cue> {
+    if (duration <= 0L) return emptyList()
+    val step =
+        when {
+            duration <= 60000 -> 10000L
+            duration <= 180000 -> 30000L
+            duration <= 900000 -> 60000L
+            duration <= 3600000 -> 300000L
+            else -> 600000L
+        }
+    return (0L until duration step step).take(300).map {
+        Cue(it, if (it == 0L) "Beginning" else "Jump to " + clock(it))
+    }
 }
 
 fun parseTranscript(raw: String, type: String): List<Cue> {

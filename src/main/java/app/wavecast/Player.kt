@@ -32,17 +32,24 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 
 @Composable
-fun PlayerPage(e: Episode) {
+fun PlayerPage(e: Episode, expansion: Float) {
+    val detailAlpha = ((expansion - .20f) / .36f).coerceIn(0f, 1f)
+    val artFraction = (expansion / .65f).coerceIn(0f, 1f)
     val app = wave.current
     val route = nav.current
     var bg by
         remember(e.id) { mutableStateOf(if (e == intro) Color(0xff211738) else Color(0xff29203a)) }
     val light = lerp(bg, Color.White, .84f)
     val soft = lerp(bg, Color.White, .17f)
+    var jump by remember(e.id) { mutableIntStateOf(0) }
+    LaunchedEffect(jump) {
+        if (jump != 0) {
+            delay(650)
+            jump = 0
+        }
+    }
     val liked = app.likes.any { it.id == e.id }
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(bg).verticalSwipe(false) { route.full = false }
-    ) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(bg.copy(alpha = detailAlpha))) {
         val compact = maxHeight < 700.dp
         val width = maxWidth
         val height = maxHeight
@@ -53,14 +60,41 @@ fun PlayerPage(e: Episode) {
             Box(
                 Modifier.fillMaxWidth()
                     .height(
-                        (height - (if (compact) 374.dp else 417.dp))
+                        (height -
+                                (if (compact) 374.dp else 417.dp) -
+                                (if (app.activeChapters().isEmpty()) 0.dp else 39.dp))
                             .coerceAtLeast(240.dp)
                             .coerceAtMost(width * 1.12f)
                     )
             ) {
-                Cover(e.art, Modifier.fillMaxSize(), 0) { bg = it }
+                Cover(
+                    e.art,
+                    Modifier.fillMaxSize()
+                        .graphicsLayer {
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            val shrink = 1f - artFraction
+                            scaleX = artFraction + shrink * 43.dp.toPx() / size.width
+                            scaleY = artFraction + shrink * 43.dp.toPx() / size.height
+                            translationX = shrink * 17.dp.toPx()
+                            translationY = shrink * 11.5.dp.toPx()
+                            shape = RoundedCornerShape((9.dp * shrink) / scaleX)
+                            clip = shrink > 0f
+                        }
+                        .pointerInput(e.id) {
+                            detectTapGestures(
+                                onDoubleTap = { point ->
+                                    jump = if (point.x < size.width / 2) -15 else 15
+                                    app.seek(app.position + jump * 1000L)
+                                }
+                            )
+                        },
+                    0,
+                ) {
+                    bg = it
+                }
                 Box(
                     Modifier.fillMaxSize()
+                        .graphicsLayer { alpha = detailAlpha }
                         .background(
                             Brush.verticalGradient(
                                 0f to Color.Black.copy(.34f),
@@ -70,8 +104,21 @@ fun PlayerPage(e: Episode) {
                             )
                         )
                 )
+                if (jump != 0)
+                    Box(
+                        Modifier.align(if (jump < 0) Alignment.CenterStart else Alignment.CenterEnd)
+                            .padding(28.dp)
+                            .clip(pill)
+                            .background(Color.Black.copy(.62f))
+                            .padding(18.dp)
+                    ) {
+                        Label(if (jump < 0) "−15 s" else "+15 s", 20, true, Color.White)
+                    }
                 Row(
-                    Modifier.statusBarsPadding().fillMaxWidth().padding(14.dp, 12.dp),
+                    Modifier.graphicsLayer { alpha = detailAlpha }
+                        .statusBarsPadding()
+                        .fillMaxWidth()
+                        .padding(14.dp, 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -93,107 +140,150 @@ fun PlayerPage(e: Episode) {
                     Round(I.MoreHoriz, "More", light, ink, 45, joined(1)) { route.sheet = "More" }
                 }
             }
-            Label(
-                e.show.title,
-                14,
-                color = light,
-                mod =
-                    Modifier.clickable { route.open(e.show) }
-                        .padding(horizontal = 20.dp, vertical = 4.dp),
-                lines = 1,
-                center = true,
-            )
-            Label(
-                e.title,
-                if (compact) 20 else 22,
-                true,
-                Color.White,
-                Modifier.padding(horizontal = 23.dp),
-                3,
-                true,
-            )
-            Gap(if (compact) 11 else 19)
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Column(
+                Modifier.fillMaxWidth().graphicsLayer { alpha = detailAlpha },
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                item {
-                    Chip(
-                        if (liked) "Liked" else "Like",
-                        if (liked) I.Favorite else I.FavoriteBorder,
-                        if (liked) light else soft,
-                        if (liked) ink else Color.White,
-                    ) {
-                        app.like(e)
-                    }
-                }
-                item {
-                    Chip(app.speed.toString() + "×", I.Speed, soft, Color.White) {
-                        route.sheet = "Speed"
-                    }
-                }
-                item {
-                    Chip("Bookmarks", I.BookmarkBorder, soft, Color.White) {
-                        route.sheet = "Bookmarks"
-                    }
-                }
-                item {
-                    Chip(
-                        if (app.sleepTime > 0) clock(app.remaining)
-                        else if (app.sleepTime < 0) "End of episode" else "Sleep",
-                        I.Bedtime,
-                        soft,
-                        Color.White,
-                    ) {
-                        route.sheet = "Sleep timer"
-                    }
-                }
-            }
-            Gap(9)
-            Scrub(light)
-            Gap(if (compact) 10 else 18)
-            Row(
-                Modifier.padding(horizontal = 29.dp).height(if (compact) 64.dp else 76.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                listOf(I.Replay30, if (app.playing) I.Pause else I.PlayArrow, I.Forward30)
-                    .forEachIndexed { i, ic ->
-                        Box(
-                            Modifier.weight(if (i == 1) 1.39f else 1f)
-                                .fillMaxHeight()
-                                .clip(joined(i - 1, 50, 9))
-                                .background(if (i == 1) light else soft)
-                                .clickable {
-                                    if (i == 1) app.toggle(e)
-                                    else app.seek(app.position + (i - 1) * 30000)
-                                },
-                            contentAlignment = Alignment.Center,
+                Label(
+                    e.show.title,
+                    14,
+                    color = light,
+                    mod =
+                        Modifier.clickable { route.open(e.show) }
+                            .padding(horizontal = 20.dp, vertical = 4.dp),
+                    lines = 1,
+                    center = true,
+                )
+                Label(
+                    e.title,
+                    if (compact) 20 else 22,
+                    true,
+                    Color.White,
+                    Modifier.padding(horizontal = 23.dp),
+                    3,
+                    true,
+                )
+                Gap(if (compact) 11 else 19)
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    item {
+                        Chip(
+                            if (liked) "Liked" else "Like",
+                            if (liked) I.Favorite else I.FavoriteBorder,
+                            if (liked) light else soft,
+                            if (liked) ink else Color.White,
                         ) {
-                            if (i == 1 && app.buffering) CircularProgressIndicator(color = bg)
-                            else
-                                Icon(
-                                    ic,
-                                    listOf(
-                                        "Back 30 seconds",
-                                        if (app.playing) "Pause" else "Play",
-                                        "Forward 30 seconds",
-                                    )[i],
-                                    Modifier.size(if (i == 1) 42.dp else 32.dp),
-                                    tint = if (i == 1) bg else Color.White,
-                                )
+                            app.like(e)
                         }
                     }
-            }
-            Gap(9)
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Chip("Chapters", I.FormatListNumbered, Color.Transparent, light) {
-                    route.sheet = "Chapters"
+                    item {
+                        Chip(app.speed.toString() + "×", I.Speed, soft, Color.White) {
+                            route.sheet = "Speed"
+                        }
+                    }
+                    item {
+                        Chip("Bookmarks", I.BookmarkBorder, soft, Color.White) {
+                            route.sheet = "Bookmarks"
+                        }
+                    }
+                    item {
+                        Chip(
+                            if (app.sleepTime > 0) clock(app.remaining)
+                            else if (app.sleepTime < 0) "End of episode" else "Sleep",
+                            I.Bedtime,
+                            soft,
+                            Color.White,
+                        ) {
+                            route.sheet = "Sleep timer"
+                        }
+                    }
                 }
-                Chip("Transcript", I.Subtitles, Color.Transparent, light) {
-                    route.sheet = "Transcript"
+                val chapters = app.activeChapters()
+                val current = chapters.indexOfLast { it.at <= app.position }
+                if (chapters.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = {
+                                val index =
+                                    if (current >= 0 && app.position - chapters[current].at > 3000)
+                                        current
+                                    else current - 1
+                                app.seek(chapters.getOrNull(index)?.at ?: 0L)
+                            }
+                        ) {
+                            Icon(I.SkipPrevious, "Previous chapter", tint = light)
+                        }
+                        Label(
+                            chapters.getOrNull(current)?.text ?: "Introduction",
+                            14,
+                            true,
+                            light,
+                            Modifier.weight(1f).clickable { route.sheet = "Chapters" },
+                            1,
+                            true,
+                        )
+                        IconButton(
+                            enabled = current < chapters.lastIndex,
+                            onClick = { chapters.getOrNull(current + 1)?.let { app.seek(it.at) } },
+                        ) {
+                            Icon(
+                                I.SkipNext,
+                                "Next chapter",
+                                tint = if (current < chapters.lastIndex) light else light.copy(.35f),
+                            )
+                        }
+                    }
+                } else Gap(9)
+                Scrub(light)
+                Gap(if (compact) 10 else 18)
+                Row(
+                    Modifier.padding(horizontal = 29.dp).height(if (compact) 64.dp else 76.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(I.Replay30, if (app.playing) I.Pause else I.PlayArrow, I.Forward30)
+                        .forEachIndexed { i, ic ->
+                            Box(
+                                Modifier.weight(if (i == 1) 1.39f else 1f)
+                                    .fillMaxHeight()
+                                    .clip(joined(i - 1, 50, 9))
+                                    .background(if (i == 1) light else soft)
+                                    .clickable {
+                                        if (i == 1) app.toggle(e)
+                                        else app.seek(app.position + (i - 1) * 30000)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (i == 1 && app.buffering) CircularProgressIndicator(color = bg)
+                                else
+                                    Icon(
+                                        ic,
+                                        listOf(
+                                            "Back 30 seconds",
+                                            if (app.playing) "Pause" else "Play",
+                                            "Forward 30 seconds",
+                                        )[i],
+                                        Modifier.size(if (i == 1) 42.dp else 32.dp),
+                                        tint = if (i == 1) bg else Color.White,
+                                    )
+                            }
+                        }
                 }
+                Gap(9)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Chip("Chapters", I.FormatListNumbered, Color.Transparent, light) {
+                        route.sheet = "Chapters"
+                    }
+                    Chip("Transcript", I.Subtitles, Color.Transparent, light) {
+                        route.sheet = "Transcript"
+                    }
+                }
+                Gap(12)
             }
-            Gap(12)
         }
     }
 }
@@ -259,6 +349,14 @@ fun Scrub(light: Color) {
                         cap = StrokeCap.Round,
                     ),
             )
+            app.activeChapters().forEach { cue ->
+                if (cue.at > 0)
+                    drawCircle(
+                        light,
+                        3.dp.toPx(),
+                        Offset(size.width * (cue.at.toFloat() / duration), y),
+                    )
+            }
             drawLine(
                 light,
                 Offset(x, y - 14.dp.toPx()),
@@ -375,6 +473,11 @@ fun Sheets() {
                     if (e != null) {
                         Chip("Sleep timer", I.Bedtime) { route.sheet = "Sleep timer" }
                         Chip("View podcast", I.Podcasts) { route.open(e.show) }
+                        Label(
+                            "Double-tap the left or right side of the artwork to skip 15 seconds. Drag the artwork down to minimize.",
+                            14,
+                            color = muted,
+                        )
                         if (e != intro) External(e)
                     }
                 "Sleep timer" -> {
@@ -424,6 +527,14 @@ fun Sheets() {
                                 app.setRate(v)
                             }
                         }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Label("Remember speed for this show", 15, true, mod = Modifier.weight(1f))
+                        Switch(app.showSpeed, { app.toggleShowRate() })
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Label("Skip silence", 15, true, mod = Modifier.weight(1f))
+                        Switch(app.silence, { app.toggleSilence() })
                     }
                 }
                 "Bookmarks" ->
@@ -490,57 +601,114 @@ fun External(e: Episode) {
 @Composable
 fun CueList(e: Episode, transcript: Boolean, close: () -> Unit) {
     val app = wave.current
-    var list by remember(e, transcript) { mutableStateOf(emptyList<Cue>()) }
-    var loading by remember(e, transcript) { mutableStateOf(true) }
-    var query by remember { mutableStateOf("") }
-    var failed by remember { mutableStateOf(false) }
-    var generated by remember { mutableStateOf(false) }
+    var query by remember(e.id, transcript) { mutableStateOf("") }
+    var loading by remember(e.id, transcript) { mutableStateOf(transcript) }
+    var failed by remember(e.id) { mutableStateOf(false) }
+    var generated by remember(e.id) { mutableStateOf(false) }
+    var supplied by remember(e.id) { mutableStateOf(emptyList<Cue>()) }
+    val working = transcript && app.transcribing == e.id
     LaunchedEffect(e.id, transcript, app.transcriptRevision) {
-        generated = transcript && app.words(e).exists()
-        list =
+        if (!transcript) return@LaunchedEffect
+        generated = app.words(e).exists()
+        failed = false
+        supplied =
             withContext(Dispatchers.IO) {
                 runCatching {
                         when {
-                            !transcript ->
-                                if (e.chapters.isNotEmpty())
-                                    chapterJson(fetch(e.chapters)).ifEmpty { e.marks }
-                                else e.marks
                             generated ->
                                 gson
                                     .fromJson(app.words(e).readText(), Array<Cue>::class.java)
                                     .toList()
                             e == intro -> introText
-                            e.transcript.isNotEmpty() ->
-                                parseTranscript(fetch(e.transcript), e.transcriptType)
+                            e.transcript.isNotEmpty() -> {
+                                val cache = java.io.File(app.cacheDir, e.id + ".transcript")
+                                if (cache.exists())
+                                    gson.fromJson(cache.readText(), Array<Cue>::class.java).toList()
+                                else
+                                    parseTranscript(fetch(e.transcript), e.transcriptType).also {
+                                        cues ->
+                                        if (cues.isNotEmpty())
+                                            runCatching { cache.writeText(gson.toJson(cues)) }
+                                    }
+                            }
                             else -> emptyList()
                         }
                     }
                     .getOrElse {
                         failed = true
-                        if (!transcript) e.marks else emptyList()
+                        emptyList()
                     }
             }
         loading = false
     }
-    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-    else if (list.isEmpty()) {
+    val chapters = app.activeChapters()
+    val fallback = !transcript && chapters.isEmpty()
+    val list =
+        when {
+            working -> app.partialLines
+            transcript -> supplied
+            fallback -> remember(app.duration) { timeJumps(app.duration) }
+            else -> chapters
+        }
+    if (fallback) {
+        if (app.checkingChapters) LinearProgressIndicator(Modifier.fillMaxWidth())
         Label(
             when {
-                failed ->
-                    "Couldn’t load this " + (if (transcript) "transcript." else "chapter list.")
-                transcript -> "The publisher hasn’t supplied a transcript."
-                else ->
-                    "No chapters in this feed or its show notes. Save your own timestamps in Bookmarks."
+                app.checkingChapters -> "Loading publisher chapters…"
+                list.isEmpty() -> "Start playback to see time jumps."
+                else -> "No publisher chapters found. Use these time jumps instead."
             },
+            14,
             color = muted,
         )
-    } else {
+        if (!app.checkingChapters && e.chapters.isNotEmpty())
+            TextButton({ app.readChapters(e) }) { Text("Retry publisher chapters") }
+    }
+    if (working) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Label("Transcribing · " + app.percent + "%", 15, true, purple, Modifier.weight(1f))
+            TextButton(onClick = { app.transcriptJob?.cancel() }) { Text("Stop") }
+        }
+        LinearProgressIndicator(
+            progress = { app.percent / 100f },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (app.draftLine.isNotBlank()) Label(app.draftLine, 16, color = muted, lines = 3)
+        else if (list.isEmpty()) Label("Listening for the first words…", 14, color = muted)
+    }
+    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+    else if (transcript && !working && list.isEmpty()) {
+        Label(
+            if (failed) "Couldn’t load this transcript."
+            else "The publisher hasn’t supplied a transcript.",
+            color = muted,
+        )
+        Label(
+            "English transcription runs on your phone. You can read and play each section as it’s ready. Keep Wavecast open while it works.",
+            14,
+            color = muted,
+        )
+        if (app.saved.any { it.id == e.id })
+            Chip("Transcribe on device", I.RecordVoiceOver, purple, Color.White) {
+                app.startText(e)
+            }
+        else
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                DownloadButton(e)
+                Label("Download to transcribe")
+            }
+    }
+    if (list.isNotEmpty()) {
         if (transcript) {
-            Label(
-                if (generated) "Generated on this device · English" else "Episode transcript",
-                13,
-                color = muted,
-            )
+            if (!working)
+                Label(
+                    if (generated) "Generated on this device · English" else "Episode transcript",
+                    13,
+                    color = muted,
+                )
             OutlinedTextField(
                 query,
                 { query = it },
@@ -554,12 +722,12 @@ fun CueList(e: Episode, transcript: Boolean, close: () -> Unit) {
         val matches = remember(query, list) { list.filter { it.text.contains(query, true) } }
         val index = list.indexOfLast { it.at >= 0 && it.at <= app.position }
         val scroll = rememberLazyListState()
-        LaunchedEffect(list, query) {
+        LaunchedEffect(e.id, query, fallback) {
             scroll.scrollToItem(if (query.isBlank()) index.coerceAtLeast(0) else 0)
         }
         if (matches.isEmpty()) Label("No matching lines.")
         LazyColumn(
-            Modifier.heightIn(max = 390.dp),
+            Modifier.fillMaxWidth().heightIn(max = 390.dp),
             state = scroll,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -570,44 +738,15 @@ fun CueList(e: Episode, transcript: Boolean, close: () -> Unit) {
                         .clip(rnd(17))
                         .background(if (active) lavender else Color(0xffefedf5))
                         .clickable(enabled = cue.at >= 0) {
-                            app.seek(cue.at)
+                            app.jumpToCue(cue.at)
                             close()
                         }
                         .padding(14.dp)
                 ) {
-                    if (cue.at >= 0) Label(clock(cue.at), 13, true, purple)
+                    if (cue.at >= 0 && !fallback) Label(clock(cue.at), 13, true, purple)
                     Label(cue.text, 16, active)
                 }
             }
-        }
-    }
-    if (transcript && !loading) {
-        if (app.transcribing == e.id) {
-            LinearProgressIndicator(
-                progress = { app.percent / 100f },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Chip("Stop transcription · " + app.percent + "%", I.Stop) {
-                app.transcriptJob?.cancel()
-            }
-        } else if (e != intro && list.isEmpty()) {
-            Label(
-                "English transcription runs on your phone. Keep Wavecast open while it works. Results may contain mistakes.",
-                14,
-                color = muted,
-            )
-            if (app.saved.any { it.id == e.id })
-                Chip("Transcribe on device", I.RecordVoiceOver, purple, Color.White) {
-                    app.startText(e)
-                }
-            else
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    DownloadButton(e)
-                    Label("Download to transcribe")
-                }
         }
     }
 }
