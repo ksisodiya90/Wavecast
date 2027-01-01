@@ -2,7 +2,7 @@
 
 A free podcast player for Android 8.0 and later, built with Material 3 Expressive.
 
-**[Download Wavecast 1.3 APK](https://github.com/ksisodiya90/Wavecast/releases/download/v1.3/Wavecast-1.3.apk)** · [Release notes and checksum](https://github.com/ksisodiya90/Wavecast/releases/tag/v1.3)
+**[Download Wavecast 1.4 APK](https://github.com/ksisodiya90/Wavecast/releases/download/v1.4/Wavecast-1.4.apk)** · [Release notes and checksum](https://github.com/ksisodiya90/Wavecast/releases/tag/v1.4)
 
 | Home | Dark mode | Settings |
 |:---:|:---:|:---:|
@@ -24,6 +24,10 @@ Share or paste a YouTube or YouTube Music episode link. Wavecast looks up the ti
 
 <img src="Match.png" width="260" alt="Choosing an audio edition">
 
-YouTube-only videos require the visible web player. Downloads and offline transcription are for podcast audio.
+## External audio playback
+
+Wavecast can receive progressive HTTPS audio streams from an external player intent. In NewPipe enable **Use external audio player**, start background audio and select Wavecast. The episode link screen also offers **Open in NewPipe** for the standard NewPipe package. A separate NewPipe installation is required for this route. No extractor is bundled.
+
+The native mini-player and Android background controls work while the stream is playable. Temporary links expire and may require reopening in the source app. This mode does not support offline downloads or transcription. NewPipe’s ability to supply a working stream varies by video and device.
 
 [Build from source](BUILDING.md)
