@@ -138,3 +138,13 @@ class DirectoryTest {
         assertEquals("abcdefghijk", videoId("https://music.youtube.com/watch?v=abcdefghijk"))
     }
 }
+
+class HandoffTest {
+    @Test
+    fun streamInputs() {
+        assertTrue(validAudioIntent("https://example.org/file?session=1", "audio/webm"))
+        assertFalse(validAudioIntent("file:///data/secret", "audio/*"))
+        assertFalse(validAudioIntent("https://example.org/watch", "text/html"))
+        assertFalse(validAudioIntent("https://user@example.org/watch", "audio/mp4"))
+    }
+}
