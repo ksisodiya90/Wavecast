@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
@@ -94,7 +95,7 @@ fun EpisodeCard(e: Episode, i: Int = 0) {
                 if (playing) "Pause" else if (progress > 0) "Resume" else "Play",
                 if (playing) I.Pause else I.PlayArrow,
                 fg,
-                Color.White,
+                onAccent,
                 Modifier.weight(1f).height(49.dp),
                 joined(-1),
             ) {
@@ -219,7 +220,7 @@ fun Home() {
             ) {
                 Logo(Modifier.size(43.dp))
                 Label("Wavecast", 29, true, mod = Modifier.weight(1f))
-                Round(I.History, "Listening history", Color(0xffefebf6)) {
+                Round(I.History, "Listening history", surfaceTile) {
                     route.go(2)
                     route.library = "History"
                 }
@@ -300,6 +301,7 @@ fun Home() {
                             else if (app.position > 0) "Resume" else "Play now",
                             if (playing) I.GraphicEq else I.PlayArrow,
                             Color(0xffe4d7ff),
+                            Color(0xff201d29),
                         ) {
                             if (!playing) app.toggle(e)
                             route.full = true
@@ -327,7 +329,7 @@ fun Home() {
                     Round(
                         icon,
                         "$option layout",
-                        if (active) purple else Color(0xffefebf6),
+                        if (active) purple else surfaceTile,
                         if (active) Color.White else ink,
                         40,
                         joined(index - 1),
@@ -403,7 +405,7 @@ fun Home() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Label("Latest episodes", 23, true, mod = Modifier.weight(1f))
-                Round(I.Refresh, "Refresh episodes", Color(0xffeeebf5), size = 34, iconSize = 19) {
+                Round(I.Refresh, "Refresh episodes", surfaceTile, size = 34, iconSize = 19) {
                     selection.take(15).forEach { app.refresh(it, true) }
                     app.say("Refreshing feeds")
                 }
@@ -581,7 +583,9 @@ fun ShowPage(s: Show) {
             }
         }
         Box(Modifier.statusBarsPadding().padding(14.dp)) {
-            Round(A.ArrowBack, "Back", Color.White.copy(.9f)) { route.show = null }
+            Round(A.ArrowBack, "Back", Color.White.copy(.9f), Color(0xff201d29)) {
+                route.show = null
+            }
         }
     }
 }
@@ -601,7 +605,7 @@ fun QueuePage() {
                     Modifier.padding(horizontal = 16.dp)
                         .fillMaxWidth()
                         .clip(rnd(24))
-                        .background(ink)
+                        .background(Color(0xff241d36))
                         .clickable { route.full = true }
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(13.dp),
@@ -609,10 +613,10 @@ fun QueuePage() {
                 ) {
                     Cover(now.art, Modifier.size(60.dp))
                     Column(Modifier.weight(1f)) {
-                        Label(if (app.playing) "Playing" else "Paused", 12, true, lavender)
+                        Label(if (app.playing) "Playing" else "Paused", 12, true, Color(0xffdfd6ff))
                         Label(now.title, 17, true, Color.White, lines = 2)
                     }
-                    Icon(I.GraphicEq, null, tint = lavender)
+                    Icon(I.GraphicEq, null, tint = Color(0xffdfd6ff))
                 }
                 Gap(12)
             }
@@ -680,10 +684,10 @@ fun LibraryPage() {
                         icons[i],
                         null,
                         Modifier.size(25.dp),
-                        tint = if (i == idx) Color.White else accents[i],
+                        tint = if (i == idx) paper else accents[i],
                     )
                     Gap(7)
-                    Label(options[i], 13, true, if (i == idx) Color.White else ink, lines = 1)
+                    Label(options[i], 13, true, if (i == idx) paper else ink, lines = 1)
                 }
             }
             Heading(tab)
@@ -783,7 +787,7 @@ fun SettingsPage() {
             Row(
                 Modifier.fillMaxWidth()
                     .clip(rnd(22))
-                    .background(Color(0xffefebf6))
+                    .background(surfaceTile)
                     .clickable { toggle(!value) }
                     .padding(16.dp, 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -814,6 +818,43 @@ fun SettingsPage() {
             }
             Gap(12)
         }
+        val prefs = appearance.current
+        section("Appearance")
+        choices(listOf("System", "Light", "Dark"), prefs.mode, prefs::chooseMode)
+        Row(
+            Modifier.fillMaxWidth().clip(rnd(26)).background(surfaceTile).padding(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            accentPalette(dark.current).forEachIndexed { index, color ->
+                val chosen = prefs.accent == index
+                val size by
+                    animateDpAsState(
+                        if (chosen) 52.dp else 44.dp,
+                        if (app.motion) spring(.56f, 460f) else snap(),
+                        label = "Accent",
+                    )
+                Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(size)
+                            .semantics {
+                                contentDescription = accentNames[index] + " accent"
+                                selected = chosen
+                            }
+                            .bounce(color, if (chosen) flower(9, .08f) else pill) {
+                                prefs.chooseAccent(index)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (chosen) Icon(I.Check, null, tint = onAccent)
+                    }
+                }
+            }
+        }
+        Gap(5)
+        option("Pure black", "Use black backgrounds in dark mode", prefs.black, "oled") {
+            prefs.useBlack(it)
+        }
         section("Home & motion")
         choices(listOf("Grid", "Shelf", "List"), app.layout) { app.layout(it) }
         option("Featured card", "Show the featured episode on Home", app.hero, "hero") {
@@ -840,6 +881,6 @@ fun SettingsPage() {
             color = muted,
         )
         Gap(22)
-        Label("Wavecast 1.2", 13, true, muted)
+        Label("Wavecast 1.3", 13, true, muted)
     }
 }

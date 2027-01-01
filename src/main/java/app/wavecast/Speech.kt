@@ -37,8 +37,18 @@ private fun Wave.prepareModel(): File {
 
 private data class AudioBlock(val samples: ShortArray, val offset: Long)
 
-// Bound the amount of PCM in memory. On longer episodes two recognizers can
-// share one read-only model and run while MediaCodec decodes the next block.
+// Share one immutable model. Leave capacity for decoding, playback and UI work.
+private fun Wave.workerCount(micros: Long): Int {
+    val memory = getSystemService(android.app.ActivityManager::class.java) ?: return 1
+    val cores = Runtime.getRuntime().availableProcessors()
+    return when {
+        memory.isLowRamDevice || cores < 4 || micros in 1L..45_000_000L -> 1
+        micros >= 150_000_000L && cores >= 8 && memory.memoryClass >= 256 -> 4
+        micros >= 90_000_000L && cores >= 6 && memory.memoryClass >= 192 -> 3
+        else -> 2
+    }
+}
+
 suspend fun Wave.recognize(
     ep: Episode,
     onLines: (List<Cue>) -> Unit = {},
@@ -63,21 +73,22 @@ suspend fun Wave.recognize(
                 if (info.containsKey(MediaFormat.KEY_DURATION))
                     info.getLong(MediaFormat.KEY_DURATION)
                 else ep.duration * 1000L
-            val parallel =
-                micros > 45000000L &&
-                    Runtime.getRuntime().availableProcessors() >= 4 &&
-                    !(getSystemService(android.content.Context.ACTIVITY_SERVICE)
-                            as android.app.ActivityManager)
-                        .isLowRamDevice
+            val concurrency = workerCount(micros)
             Model(prepareModel().absolutePath).use { model ->
                 coroutineScope {
                     val blocks = Channel<AudioBlock>(2)
                     val done = AtomicLong()
                     val workers =
-                        List(if (parallel) 2 else 1) {
+                        List(concurrency) {
                             async {
                                 val output = mutableListOf<Cue>()
+                                val buf = ShortArray(8000)
                                 for (block in blocks) {
+                                    // Digital silence has no words. Keep every later cue aligned.
+                                    if (block.samples.all { it.toInt() == 0 }) {
+                                        done.addAndGet(block.samples.size.toLong())
+                                        continue
+                                    }
                                     Recognizer(model, 16000f).use { rec ->
                                         rec.setWords(true)
                                         fun publish(raw: String) {
@@ -116,7 +127,6 @@ suspend fun Wave.recognize(
                                                 if (block.offset == 0L) onDraft("")
                                             }
                                         }
-                                        val buf = ShortArray(8000)
                                         var i = 0
                                         while (i < block.samples.size) {
                                             ensureActive()
@@ -225,7 +235,7 @@ private suspend fun decode(
                         // Split preferentially on pauses and never discard a sample.
                         if (
                             used >= 16000 * 45 ||
-                                (used >= 16000 * (if (samples == 0L) 10 else 24) && quiet > 2400)
+                                (used >= 16000 * (if (samples == 0L) 4 else 24) && quiet > 2400)
                         )
                             emit()
                     }

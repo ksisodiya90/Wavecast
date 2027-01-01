@@ -124,22 +124,23 @@ fun PlayerPage(e: Episode, expansion: Float) {
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Round(I.KeyboardArrowDown, "Minimize player", light, ink, 45, joined(-1)) {
+                    Round(I.KeyboardArrowDown, "Minimize player", light, Color(0xff201d29), 45, joined(-1)) {
                         route.full = false
                     }
-                    Round(I.Info, "Episode information", light, ink, 45, joined(0)) {
+                    Round(I.Info, "Episode information", light, Color(0xff201d29), 45, joined(0)) {
                         route.info(e)
                     }
                     Chip(
                         "Up next",
                         bg = light,
+                        fg = Color(0xff201d29),
                         mod = Modifier.weight(1f).height(45.dp),
                         shape = joined(0),
                     ) {
                         route.go(1)
                     }
-                    if (e != intro) DownloadButton(e, light, ink, joined(0))
-                    Round(I.MoreHoriz, "More", light, ink, 45, joined(1)) { route.sheet = "More" }
+                    if (e != intro) DownloadButton(e, light, Color(0xff201d29), joined(0))
+                    Round(I.MoreHoriz, "More", light, Color(0xff201d29), 45, joined(1)) { route.sheet = "More" }
                 }
             }
             Column(
@@ -175,7 +176,7 @@ fun PlayerPage(e: Episode, expansion: Float) {
                             if (liked) "Liked" else "Like",
                             if (liked) I.Favorite else I.FavoriteBorder,
                             if (liked) light else soft,
-                            if (liked) ink else Color.White,
+                            if (liked) Color(0xff201d29) else Color.White,
                         ) {
                             app.like(e)
                         }
@@ -523,7 +524,7 @@ fun Sheets() {
                             Chip(
                                 v.toString() + "×",
                                 bg = if (app.speed == v) purple else lavender,
-                                fg = if (app.speed == v) Color.White else ink,
+                                fg = if (app.speed == v) onAccent else ink,
                             ) {
                                 app.setRate(v)
                             }
@@ -738,7 +739,7 @@ fun CueList(e: Episode, transcript: Boolean, close: () -> Unit) {
                 Column(
                     Modifier.fillMaxWidth()
                         .clip(rnd(17))
-                        .background(if (active) lavender else Color(0xffefedf5))
+                        .background(if (active) lavender else surfaceTile)
                         .clickable(enabled = cue.at >= 0) {
                             app.jumpToCue(cue.at)
                             close()

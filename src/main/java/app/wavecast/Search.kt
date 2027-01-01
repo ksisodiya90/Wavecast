@@ -48,7 +48,7 @@ fun LinkRow(url: String, inLibrary: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(I.SmartDisplay, null, tint = Color(0xffba1727))
+        Icon(I.SmartDisplay, null, tint = accents[2])
         Column(Modifier.weight(1f)) {
             Label(if (url.contains("music.youtube")) "YouTube Music" else "YouTube", 16, true)
             Label(
@@ -75,25 +75,40 @@ fun SearchPage() {
     var error by remember { mutableStateOf(false) }
     val q = route.query.trim()
     val keyboard = LocalSoftwareKeyboardController.current
+    var source by remember { mutableStateOf(app.prefs.getString("directory", null) ?: "Apple") }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
+    fun resetResults() {
+        searchJob?.cancel()
+        searching = false
+        route.hits = null
+        error = false
+    }
+    fun lookup(term: String) {
+        resetResults()
+        keyboard?.hide()
+        if (term.isBlank()) return
+        val directory = source
+        searchJob = scope.launch {
+            searching = true
+            try {
+                val result = withContext(Dispatchers.IO) { directoryShows(term, directory) }
+                if (route.query.trim() == term && source == directory) route.hits = result
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (isActive) error = true
+            } finally {
+                if (isActive) searching = false
+            }
+        }
+    }
     fun submit() {
         keyboard?.hide()
         if (q.isEmpty()) return
         when {
             youtube(q) -> route.web = q
             q.startsWith("https://") -> route.open(Show(feed = q))
-            else ->
-                scope.launch {
-                    searching = true
-                    error = false
-                    try {
-                        val result = withContext(Dispatchers.IO) { searchShows(q) }
-                        if (route.query.trim() == q) route.hits = result
-                    } catch (_: Exception) {
-                        error = true
-                    } finally {
-                        searching = false
-                    }
-                }
+            else -> lookup(q)
         }
     }
     LazyColumn(
@@ -106,8 +121,7 @@ fun SearchPage() {
                 route.query,
                 {
                     route.query = it
-                    route.hits = null
-                    error = false
+                    resetResults()
                 },
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 placeholder = { Text("Podcast, RSS or YouTube link", fontSize = 14.sp) },
@@ -121,8 +135,7 @@ fun SearchPage() {
                     else
                         IconButton({
                             route.query = ""
-                            route.hits = null
-                            error = false
+                            resetResults()
                         }) {
                             Icon(I.Close, "Clear")
                         }
@@ -137,6 +150,25 @@ fun SearchPage() {
                     submit()
                 }
             } else {
+                Row(
+                    Modifier.padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    podcastDirectories.forEach { directory ->
+                        val active = source == directory
+                        Chip(
+                            directory,
+                            icon = if (active) I.Check else null,
+                            bg = if (active) purple else surfaceTile,
+                            fg = if (active) Color.White else ink,
+                        ) {
+                            source = directory
+                            app.prefs.edit().putString("directory", directory).apply()
+                            lookup(q)
+                        }
+                    }
+                }
+                Gap(10)
                 Row(
                     Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -172,7 +204,7 @@ fun SearchPage() {
             if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (error)
                 Label(
-                    "Search unavailable. Try again or add an HTTPS feed.",
+                    "$source is unavailable. Try another directory or add an HTTPS feed.",
                     color = muted,
                     mod = Modifier.padding(18.dp),
                 )
@@ -196,22 +228,9 @@ fun SearchPage() {
                                 "News",
                             )
                         ) { genre ->
-                            Chip(genre, bg = Color(0xffeeeaf7)) {
+                            Chip(genre, bg = surfaceTile) {
                                 route.query = genre
-                                error = false
-                                keyboard?.hide()
-                                scope.launch {
-                                    searching = true
-                                    try {
-                                        val result =
-                                            withContext(Dispatchers.IO) { searchShows(genre) }
-                                        if (route.query == genre) route.hits = result
-                                    } catch (_: Exception) {
-                                        error = true
-                                    } finally {
-                                        searching = false
-                                    }
-                                }
+                                lookup(genre)
                             }
                         }
                     }

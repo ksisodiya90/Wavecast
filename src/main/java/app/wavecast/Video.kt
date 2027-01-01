@@ -9,6 +9,7 @@ import android.webkit.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -18,7 +19,9 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.json.JSONObject
 
 fun youtube(link: String): Boolean {
     val url = link.toHttpUrlOrNull() ?: return false
@@ -76,7 +79,7 @@ fun watchPage(link: String): String? {
 }
 
 @Composable
-fun VideoPage(link: String) {
+private fun WatchVideo(link: String, findAudio: (String, String) -> Unit) {
     val route = nav.current
     val app = wave.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -150,6 +153,10 @@ fun VideoPage(link: String) {
             }
             Round(I.Close, "Close video") { route.web = "" }
         }
+        if (videoId(address) != null)
+            Chip("Find podcast audio", I.Headphones, mod = Modifier.fillMaxWidth().padding(8.dp)) {
+                findAudio(address, title)
+            }
         if (loading && !failed) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (failed || start == null)
             Label(
@@ -225,5 +232,210 @@ fun VideoPage(link: String) {
                     },
                 )
             }
+    }
+}
+
+fun videoId(link: String): String? =
+    watchPage(link)?.toHttpUrlOrNull()?.queryParameter("v")?.takeIf {
+        it.matches(Regex("[a-zA-Z0-9_-]{11}"))
+    }
+
+fun audioResults(data: String): List<Episode> {
+    val rows = JSONObject(data).getJSONArray("results")
+    return (0 until rows.length())
+        .mapNotNull { index ->
+            val row = rows.getJSONObject(index)
+            fun value(key: String) = row.optString(key, "")
+            val feed = value("feedUrl")
+            val file = value("episodeUrl")
+            if (
+                !feed.startsWith("https://") ||
+                    !file.startsWith("https://") ||
+                    value("episodeContentType") != "audio"
+            )
+                return@mapNotNull null
+            Episode(
+                Show(value("collectionName"), value("artistName"), feed, value("artworkUrl600")),
+                value("trackName"),
+                file,
+                desc = value("description").take(6000),
+                date = value("releaseDate").take(10),
+                duration = row.optLong("trackTimeMillis"),
+                guid = value("episodeGuid"),
+                link = value("trackViewUrl"),
+            )
+        }
+        .distinctBy { it.id }
+}
+
+@Composable
+fun VideoPage(link: String) {
+    val app = wave.current
+    val route = nav.current
+    var source by remember(link) { mutableStateOf(link) }
+    var audio by remember(link) { mutableStateOf(videoId(link) != null) }
+    var seed by remember(link) { mutableStateOf("") }
+    if (!audio) {
+        WatchVideo(source) { url, title ->
+            source = url
+            seed = title
+            audio = true
+        }
+        return
+    }
+    val id = videoId(source) ?: return
+    var query by remember(id) { mutableStateOf(seed) }
+    var attempt by remember(id) { mutableIntStateOf(0) }
+    var results by remember(id) { mutableStateOf<List<Episode>>(emptyList()) }
+    var message by remember(id) { mutableStateOf("") }
+    var busy by remember(id) { mutableStateOf(true) }
+    val key = "edition-$id"
+    var pinned by remember(id) { mutableStateOf(app.load<Episode>(key).firstOrNull()) }
+    fun close() {
+        route.web = ""
+    }
+    BackHandler { close() }
+    LaunchedEffect(id, attempt) {
+        busy = true
+        message = ""
+        results = emptyList()
+        if (attempt == 0 && pinned != null) {
+            busy = false
+            return@LaunchedEffect
+        }
+        if (attempt == 0 && query.isBlank()) {
+            val metadata =
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                            JSONObject(
+                                fetch(
+                                    "https://www.youtube.com/oembed?format=json&url=" +
+                                        encode("https://www.youtube.com/watch?v=$id")
+                                )
+                            )
+                        }
+                        .getOrNull()
+                }
+            if (query.isNotBlank()) {
+                busy = false
+                return@LaunchedEffect
+            }
+            query = metadata?.optString("title").orEmpty().substringBefore("|").trim().take(100)
+        }
+        val term = query.trim()
+        if (term.isNotEmpty()) {
+            try {
+                val found =
+                    withContext(Dispatchers.IO) {
+                        audioResults(
+                            fetch(
+                                "https://itunes.apple.com/search?entity=podcastEpisode&limit=20&term=" +
+                                    encode(term)
+                            )
+                        )
+                    }
+                if (term == query.trim()) results = found
+                if (found.isEmpty()) message = "No audio matches. Try fewer words or the show name."
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (_: Exception) {
+                message = "Audio search unavailable. Check your connection and try again."
+            }
+        } else message = "Enter the show or episode title to find its audio edition."
+        busy = false
+    }
+    LazyColumn(
+        Modifier.fillMaxSize().background(paper).systemBarsPadding().imePadding(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Round(A.ArrowBack, "Close") { close() }
+                Label("Podcast audio", 24, true, mod = Modifier.weight(1f).padding(start = 12.dp))
+            }
+            Gap(14)
+            Label(
+                "Choose the publisher’s audio edition for background listening and the mini-player. Check the show and date before playing.",
+                14,
+                color = muted,
+            )
+            Gap(12)
+            Chip(
+                "Watch on " + if (source.contains("music.youtube")) "YouTube Music" else "YouTube",
+                I.SmartDisplay,
+                mod = Modifier.fillMaxWidth(),
+            ) {
+                audio = false
+            }
+            Gap(14)
+            OutlinedTextField(
+                query,
+                {
+                    query = it
+                    results = emptyList()
+                    message = ""
+                },
+                label = { Text("Episode or show") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = pill,
+                trailingIcon = { Round(I.Search, "Search audio") { attempt++ } },
+            )
+            Gap(10)
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (message.isNotBlank()) Label(message, 14, color = muted)
+            if (pinned != null) Label("Saved audio edition", 16, true)
+        }
+        items(listOfNotNull(pinned) + results.filter { it.id != pinned?.id }) { e ->
+            Column(Modifier.fillMaxWidth().background(surfaceTile, rnd(24)).padding(14.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Cover(e.art, Modifier.size(64.dp))
+                    Column(Modifier.weight(1f)) {
+                        Label(e.show.title, 13, true, muted, lines = 2)
+                        Label(e.title, 16, true, lines = 3)
+                        Label(
+                            listOf(e.date, length(e.duration))
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · "),
+                            12,
+                            color = muted,
+                        )
+                    }
+                }
+                Gap(10)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("Play audio", I.PlayArrow, purple, onAccent, Modifier.weight(1f)) {
+                        val episode =
+                            (app.saved + app.feeds[e.show.feed].orEmpty() + app.history)
+                                .firstOrNull { it.id == e.id } ?: e
+                        if (app.engine == null) app.say("Player starting. Tap again.")
+                        else {
+                            app.play(episode)
+                            route.go(0)
+                            route.full = true
+                        }
+                    }
+                    val selected = pinned?.id == e.id
+                    Round(
+                        if (selected) I.Bookmark else I.BookmarkBorder,
+                        if (selected) "Forget match" else "Remember match",
+                    ) {
+                        pinned = if (selected) null else e
+                        app.save(key, listOfNotNull(pinned))
+                        if (!selected)
+                            app.prefs.edit().putString("videoTitle:" + source, e.title).apply()
+                        if (!selected && source !in app.links) {
+                            app.links.add(0, source)
+                            app.save("links", app.links)
+                        }
+                        app.say(if (selected) "Match cleared" else "Saved in Library → YouTube")
+                    }
+                }
+            }
+        }
     }
 }

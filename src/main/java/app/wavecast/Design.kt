@@ -33,15 +33,102 @@ import kotlin.random.Random
 import kotlinx.coroutines.*
 
 val wave = staticCompositionLocalOf<Wave> { error("Application missing") }
-val ink = Color(0xff201d29)
-val purple = Color(0xff5839c7)
-val lavender = Color(0xffe6dfff)
-val paper = Color(0xfffbf9ff)
-val muted = Color(0xff676371)
-val tones =
-    listOf(0xffe5ddff, 0xffd6edff, 0xffffdfd8, 0xffc9f2e1, 0xffffe9b2, 0xffffdcea).map { Color(it) }
-val accents =
-    listOf(0xff583cba, 0xff285d91, 0xffac422a, 0xff1e6952, 0xff835700, 0xff9e355c).map { Color(it) }
+
+class Appearance(private val app: Wave) {
+    var mode by mutableStateOf(app.prefs.getString("themeMode", "System") ?: "System")
+        private set
+
+    var accent by mutableIntStateOf(app.prefs.getInt("accent", 0).coerceIn(0, 4))
+        private set
+
+    var black by mutableStateOf(app.prefs.getBoolean("oled", false))
+        private set
+
+    fun chooseMode(value: String) {
+        mode = value
+        app.prefs.edit().putString("themeMode", value).apply()
+    }
+
+    fun chooseAccent(index: Int) {
+        accent = index
+        app.prefs.edit().putInt("accent", index).apply()
+    }
+
+    fun useBlack(value: Boolean) {
+        black = value
+        app.prefs.edit().putBoolean("oled", value).apply()
+    }
+}
+
+val appearance = staticCompositionLocalOf<Appearance> { error("Missing appearance") }
+val dark = compositionLocalOf { false }
+val accentNames = listOf("Iris", "Ocean", "Jade", "Berry", "Ember")
+
+private fun colors(vararg values: Long) = values.map { Color(it) }
+
+private val lightAccents = colors(0xff5839c7, 0xff145d9f, 0xff006950, 0xffa32b69, 0xffa14117)
+private val darkAccents = colors(0xffcbbaff, 0xff9accff, 0xff76e2bf, 0xffffaed4, 0xffffb38d)
+
+fun accentPalette(night: Boolean) = if (night) darkAccents else lightAccents
+
+fun waveScheme(night: Boolean, prefs: Appearance): ColorScheme {
+    val primary = accentPalette(night)[prefs.accent]
+    val surface =
+        if (night && prefs.black) Color.Black
+        else
+            lerp(
+                if (night) Color(0xff111015) else Color.White,
+                primary,
+                if (night) .026f else .037f,
+            )
+    val text = if (night) Color(0xfff5f1fa) else Color(0xff201d29)
+    val base = if (night) darkColorScheme() else lightColorScheme()
+    val tile =
+        lerp(if (night) Color(0xff1a1921) else Color.White, primary, if (night) .095f else .087f)
+    val container =
+        lerp(if (night) Color(0xff16151c) else Color.White, primary, if (night) .24f else .166f)
+    return base.copy(
+        primary = primary,
+        onPrimary = if (night) Color(0xff16141e) else Color.White,
+        primaryContainer = container,
+        onPrimaryContainer = text,
+        background = surface,
+        onBackground = text,
+        surface = surface,
+        onSurface = text,
+        surfaceContainer = tile,
+        surfaceContainerHigh = tile,
+        surfaceTint = primary,
+        secondaryContainer = container,
+        onSecondaryContainer = text,
+    )
+}
+
+val ink
+    @Composable get() = MaterialTheme.colorScheme.onSurface
+val purple
+    @Composable get() = MaterialTheme.colorScheme.primary
+val onAccent
+    @Composable get() = MaterialTheme.colorScheme.onPrimary
+val lavender
+    @Composable get() = MaterialTheme.colorScheme.primaryContainer
+val paper
+    @Composable get() = MaterialTheme.colorScheme.surface
+val surfaceTile
+    @Composable get() = MaterialTheme.colorScheme.surfaceContainer
+val muted
+    @Composable get() = if (dark.current) Color(0xffc3becd) else Color(0xff5d5966)
+private val dayTones =
+    colors(0xffe5ddff, 0xffd6edff, 0xffffdfd8, 0xffc9f2e1, 0xffffe9b2, 0xffffdcea)
+private val nightTones =
+    colors(0xff302941, 0xff1d3246, 0xff432925, 0xff15392f, 0xff39311c, 0xff412532)
+private val dayInks = colors(0xff583cba, 0xff285d91, 0xffac422a, 0xff1e6952, 0xff835700, 0xff9e355c)
+private val nightInks =
+    colors(0xffc8b9ff, 0xffa1d4ff, 0xffffb5a6, 0xff8ae5c4, 0xffffd579, 0xffffb4ce)
+val tones
+    @Composable get() = if (dark.current) nightTones else dayTones
+val accents
+    @Composable get() = if (dark.current) nightInks else dayInks
 val I = Icons.Rounded
 val A = Icons.AutoMirrored.Rounded
 val pill = RoundedCornerShape(50)
@@ -111,7 +198,7 @@ fun Round(
     action: () -> Unit,
 ) {
     Box(Modifier.size(size.dp).bounce(bg, shape, action), contentAlignment = Alignment.Center) {
-        Icon(icon, desc, Modifier.size(iconSize.dp), tint = fg)
+        Icon(icon, desc, Modifier.size(iconSize.dp), tint = if (bg == purple) onAccent else fg)
     }
 }
 
@@ -132,8 +219,9 @@ fun Chip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     ) {
-        if (icon != null) Icon(icon, null, Modifier.size(19.dp), tint = fg)
-        Label(title, 14, true, fg, lines = 1)
+        val content = if (bg == purple) onAccent else fg
+        if (icon != null) Icon(icon, null, Modifier.size(19.dp), tint = content)
+        Label(title, 14, true, content, lines = 1)
     }
 }
 
@@ -150,7 +238,7 @@ fun Heading(title: String, action: (() -> Unit)? = null) {
             Round(
                 A.ArrowForward,
                 "More " + title,
-                Color(0xffeeebf5),
+                surfaceTile,
                 size = 34,
                 iconSize = 19,
                 action = action,
@@ -172,10 +260,11 @@ fun flower(n: Int = 10, amplitude: Float = .08f) = GenericShape { size, _ ->
 @Composable
 fun Logo(mod: Modifier = Modifier, bg: Color = purple) {
     Box(mod.clip(flower(9, .065f)).background(bg), contentAlignment = Alignment.Center) {
+        val glyph = onAccent
         Canvas(Modifier.fillMaxSize(.5f)) {
             listOf(.28f, .66f, .44f, .87f, .29f).forEachIndexed { i, h ->
                 drawLine(
-                    Color.White,
+                    glyph,
                     Offset(size.width * i / 4, size.height * (1 - h) / 2),
                     Offset(size.width * i / 4, size.height * (1 + h) / 2),
                     size.width * .14f,

@@ -92,18 +92,26 @@ class MainActivity : ComponentActivity() {
         controller
         if (savedInstanceState == null) incoming(intent)
         setContent {
-            CompositionLocalProvider(wave provides app, nav provides route) {
-                MaterialExpressiveTheme(
-                    colorScheme =
-                        lightColorScheme(
-                            primary = purple,
-                            onPrimary = Color.White,
-                            surface = paper,
-                            onSurface = ink,
-                            primaryContainer = lavender,
-                        )
-                ) {
+            val theme = remember { Appearance(app) }
+            val night =
+                when (theme.mode) {
+                    "Light" -> false
+                    "Dark" -> true
+                    else -> isSystemInDarkTheme()
+                }
+            CompositionLocalProvider(
+                wave provides app,
+                nav provides route,
+                appearance provides theme,
+                dark provides night,
+            ) {
+                MaterialExpressiveTheme(colorScheme = waveScheme(night, theme)) {
                     if (route.web.isNotEmpty()) {
+                        SideEffect {
+                            val bars = WindowCompat.getInsetsController(window, window.decorView)
+                            bars.isAppearanceLightStatusBars = !night
+                            bars.isAppearanceLightNavigationBars = !night
+                        }
                         VideoPage(route.web)
                         return@MaterialExpressiveTheme
                     }
@@ -113,8 +121,9 @@ class MainActivity : ComponentActivity() {
                     SideEffect {
                         val bars = WindowCompat.getInsetsController(window, window.decorView)
                         bars.isAppearanceLightStatusBars =
-                            route.show == null && panel.progress < .95f
-                        bars.isAppearanceLightNavigationBars = current == null && !darkPage
+                            !night && route.show == null && panel.progress < .95f
+                        bars.isAppearanceLightNavigationBars =
+                            !night && current == null && !darkPage
                     }
                     BackHandler(
                         route.settings || route.full || route.show != null || route.tab != 0
@@ -237,13 +246,15 @@ fun Dock(mod: Modifier) {
             .widthIn(max = 344.dp)
             .fillMaxWidth(.88f)
             .shadow(10.dp, pill)
-            .background(Color(0xfff4f1f8), pill)
+            .background(surfaceTile, pill)
             .padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         listOf(I.Home, A.QueueMusic, I.LibraryMusic, I.Search).forEachIndexed { i, icon ->
             val bg by
-                animateColorAsState(if (i == route.tab) Color(0xffcbc1ff) else Color.Transparent)
+                animateColorAsState(
+                    if (i == route.tab) lerp(lavender, purple, .19f) else Color.Transparent
+                )
             Box(
                 Modifier.weight(1f).height(48.dp).bounce(bg, pill) { route.go(i) },
                 contentAlignment = Alignment.Center,
