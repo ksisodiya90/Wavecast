@@ -15,7 +15,19 @@ import androidx.media3.session.*
 import java.io.File
 import kotlinx.coroutines.*
 
+val Episode.externalAudio
+    get() = url == "wavecast:temporary"
+
+fun validAudioIntent(url: String, type: String?): Boolean {
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+    return type?.startsWith("audio/") == true &&
+        uri.scheme == "https" &&
+        uri.host != null &&
+        uri.userInfo == null
+}
+
 class Wave : Application() {
+    var streamUrl: Pair<String, String>? = null
     val prefs by lazy { getSharedPreferences("library", 0) }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val catalog by lazy {
@@ -247,6 +259,7 @@ class Wave : Application() {
     }
 
     fun download(e: Episode) {
+        if (e.externalAudio) return say("This stream is playback only.")
         if (e == intro) return
         tasks[e.id]?.let {
             it.cancel()
@@ -328,20 +341,27 @@ class Wave : Application() {
     fun play(e: Episode, at: Long? = null) {
         val p = engine ?: return say("Audio is starting. Tap play again.")
         persist()
+        val source =
+            if (e.externalAudio)
+                streamUrl?.takeIf { it.first == e.id }?.second
+                    ?: return say("Reopen this stream from the source app.")
+            else e.url
         val start = at ?: resume(e)
         current = e
         readChapters(e)
         restoreSpeed(e)
         position = start
         duration = e.duration
-        history.removeAll { it.id == e.id }
-        history.add(0, e)
-        if (history.size > 80) history.removeAt(history.lastIndex)
-        save("history", history)
+        if (!e.externalAudio) {
+            history.removeAll { it.id == e.id }
+            history.add(0, e)
+            if (history.size > 80) history.removeAt(history.lastIndex)
+            save("history", history)
+        }
         if (queue.removeAll { it.id == e.id }) save("queue", queue)
         val metadata = MediaMetadata.Builder().setTitle(e.title).setArtist(e.show.title)
         if (e.art.startsWith("https:")) metadata.setArtworkUri(Uri.parse(e.art))
-        val uri = if (audio(e).exists()) Uri.fromFile(audio(e)) else Uri.parse(e.url)
+        val uri = if (audio(e).exists()) Uri.fromFile(audio(e)) else Uri.parse(source)
         p.setMediaItem(
             MediaItem.Builder()
                 .setMediaId(e.id)

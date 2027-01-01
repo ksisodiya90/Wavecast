@@ -368,6 +368,25 @@ fun VideoPage(link: String) {
             ) {
                 audio = false
             }
+            Gap(6)
+            Chip("Open in NewPipe", I.Headphones, mod = Modifier.fillMaxWidth()) {
+                val intent =
+                    android.content
+                        .Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://www.youtube.com/watch?v=$id"),
+                        )
+                        .setPackage("org.schabi.newpipe")
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { app.startActivity(intent) }
+                    .onFailure { app.say("NewPipe is required for this option.") }
+            }
+            Label(
+                "In NewPipe, use the external audio player option and choose Wavecast.",
+                13,
+                color = muted,
+                mod = Modifier.padding(8.dp),
+            )
             Gap(14)
             OutlinedTextField(
                 query,

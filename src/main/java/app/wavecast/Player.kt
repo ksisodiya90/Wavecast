@@ -124,7 +124,14 @@ fun PlayerPage(e: Episode, expansion: Float) {
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Round(I.KeyboardArrowDown, "Minimize player", light, Color(0xff201d29), 45, joined(-1)) {
+                    Round(
+                        I.KeyboardArrowDown,
+                        "Minimize player",
+                        light,
+                        Color(0xff201d29),
+                        45,
+                        joined(-1),
+                    ) {
                         route.full = false
                     }
                     Round(I.Info, "Episode information", light, Color(0xff201d29), 45, joined(0)) {
@@ -139,8 +146,11 @@ fun PlayerPage(e: Episode, expansion: Float) {
                     ) {
                         route.go(1)
                     }
-                    if (e != intro) DownloadButton(e, light, Color(0xff201d29), joined(0))
-                    Round(I.MoreHoriz, "More", light, Color(0xff201d29), 45, joined(1)) { route.sheet = "More" }
+                    if (e != intro && !e.externalAudio)
+                        DownloadButton(e, light, Color(0xff201d29), joined(0))
+                    Round(I.MoreHoriz, "More", light, Color(0xff201d29), 45, joined(1)) {
+                        route.sheet = "More"
+                    }
                 }
             }
             Column(
@@ -152,7 +162,7 @@ fun PlayerPage(e: Episode, expansion: Float) {
                     14,
                     color = light,
                     mod =
-                        Modifier.clickable { route.open(e.show) }
+                        Modifier.clickable(enabled = !e.externalAudio) { route.open(e.show) }
                             .padding(horizontal = 20.dp, vertical = 4.dp),
                     lines = 1,
                     center = true,
@@ -408,7 +418,9 @@ fun Sheets() {
                                     14,
                                     true,
                                     purple,
-                                    Modifier.clickable { route.open(e.show) },
+                                    Modifier.clickable(enabled = !e.externalAudio) {
+                                        route.open(e.show)
+                                    },
                                     2,
                                 )
                                 Label(e.title, 19, true, lines = 3)
@@ -460,7 +472,8 @@ fun Sheets() {
                             ) {
                                 app.enqueue(e)
                             }
-                            if (e != intro) DownloadButton(e, lavender, ink, joined(1))
+                            if (e != intro && !e.externalAudio)
+                                DownloadButton(e, lavender, ink, joined(1))
                         }
                         Label(
                             e.desc.ifBlank { "No show notes provided." },
@@ -469,7 +482,7 @@ fun Sheets() {
                                 Modifier.heightIn(max = 295.dp)
                                     .verticalScroll(rememberScrollState()),
                         )
-                        if (e != intro) External(e)
+                        if (e != intro && !e.externalAudio) External(e)
                     }
                 "More" ->
                     if (e != null) {
@@ -480,7 +493,7 @@ fun Sheets() {
                             14,
                             color = muted,
                         )
-                        if (e != intro) External(e)
+                        if (e != intro && !e.externalAudio) External(e)
                     }
                 "Sleep timer" -> {
                     if (app.sleepTime != 0L)

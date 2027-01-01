@@ -218,7 +218,45 @@ class MainActivity : ComponentActivity() {
         incoming(intent)
     }
 
+    private var pendingStream = 0
+
     private fun incoming(i: Intent) {
+        val requestNumber = ++pendingStream
+        if (i.action == Intent.ACTION_VIEW) {
+            val app = application as Wave
+            val url = i.dataString.orEmpty()
+            if (!validAudioIntent(url, i.type)) return app.say("Choose an HTTPS audio stream.")
+            val title =
+                (i.getStringExtra(Intent.EXTRA_TITLE) ?: i.getStringExtra("title"))
+                    .orEmpty()
+                    .trim()
+                    .take(240)
+                    .ifBlank { "Live audio" }
+            val artist =
+                i.getStringExtra("artist").orEmpty().trim().take(120).ifBlank { "External audio" }
+            controller.addListener(
+                {
+                    if (requestNumber == pendingStream && !isDestroyed && !isFinishing) {
+                        val ep =
+                            Episode(
+                                Show(artist, feed = "wavecast:stream"),
+                                title,
+                                "wavecast:temporary",
+                                desc =
+                                    "Temporary audio stream. Reopen it in the source app if the link expires.",
+                                guid =
+                                    artist + "|" + title + "|" + url.substringBefore('?').digest(),
+                            )
+                        app.streamUrl = ep.id to url
+                        app.play(ep, 0L)
+                        route.go(0)
+                        route.full = true
+                    }
+                },
+                androidx.core.content.ContextCompat.getMainExecutor(this),
+            )
+            return
+        }
         if (i.action == "player") {
             route.web = ""
             route.full = true

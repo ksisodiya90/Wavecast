@@ -881,6 +881,6 @@ fun SettingsPage() {
             color = muted,
         )
         Gap(22)
-        Label("Wavecast 1.3", 13, true, muted)
+        Label("Wavecast 1.4", 13, true, muted)
     }
 }
