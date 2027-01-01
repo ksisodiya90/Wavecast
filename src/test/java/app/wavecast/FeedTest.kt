@@ -101,3 +101,40 @@ class VideoTest {
             )) assertNull(videoTarget(url))
     }
 }
+
+class DirectoryTest {
+    @Test
+    fun sources() {
+        assertEquals(
+            "https://example.org/feed",
+            parsePodverse(
+                    """[[{"title":"Show","feedUrls":[{"url":"https://example.org/feed"}]}],1]"""
+                )
+                .single()
+                .feed,
+        )
+        assertEquals(
+            "Show",
+            parseFyyd(
+                    """{"status":1,"data":[{"title":"Show","xmlURL":"https://example.org/feed"}]}"""
+                )
+                .single()
+                .title,
+        )
+        assertTrue(
+            parseFyyd(
+                    """{"status":1,"data":[{"title":"Show","xmlURL":"http://example.org/feed"}]}"""
+                )
+                .isEmpty()
+        )
+    }
+
+    @Test
+    fun edition() {
+        val row =
+            """{"episodeGuid":"guid","episodeUrl":"https://example.org/file.mp3","feedUrl":"https://example.org/feed","episodeContentType":"audio","trackName":"Show"}"""
+        val e = audioResults("""{"results":[$row,$row,{"episodeContentType":"video"}]}""").single()
+        assertEquals("guid", e.guid)
+        assertEquals("abcdefghijk", videoId("https://music.youtube.com/watch?v=abcdefghijk"))
+    }
+}
